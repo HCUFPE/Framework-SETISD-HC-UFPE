@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
@@ -517,7 +517,10 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
     async def associar_ocorrencias_reabertas(self, solicitacao_id: str, caso_numero: str) -> list[dict[str, Any]]:
         """Vincula ao novo caso os registros de rejeição pré-recepção já regularizados."""
         grupo_id = solicitacao_id.strip().upper()
-        nc_result = await self.session.execute(select(ApNaoConformidade))
+        codigo_sol = grupo_id.split(":", 1)[0]
+        nc_result = await self.session.execute(
+            select(ApNaoConformidade).where(ApNaoConformidade.solicitacao_codigo == codigo_sol)
+        )
         associadas: list[dict[str, Any]] = []
         for nc in nc_result.scalars().all():
             nc_payload = _load(nc.payload)
@@ -659,7 +662,28 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             })
         payload["examesDerivados"] = sorted(derivados, key=lambda item: item.get("data") or "")
 
-        nc_result = await self.session.execute(select(ApNaoConformidade))
+        codigos_solicitacao = {
+            codigo
+            for codigo in (
+                solicitacao.codigo_solicitacao if solicitacao else None,
+                *(ihq.get("solicitacaoAghuCodigo") for ihq in ihqs),
+            )
+            if codigo
+        }
+        if codigos_solicitacao:
+            filtro_nc = or_(
+                ApNaoConformidade.caso_numero == registro.numero_interno,
+                ApNaoConformidade.solicitacao_codigo.in_(codigos_solicitacao),
+            )
+            filtro_devolucao = or_(
+                ApDevolucao.caso_numero == registro.numero_interno,
+                ApDevolucao.solicitacao_codigo.in_(codigos_solicitacao),
+            )
+        else:
+            filtro_nc = ApNaoConformidade.caso_numero == registro.numero_interno
+            filtro_devolucao = ApDevolucao.caso_numero == registro.numero_interno
+
+        nc_result = await self.session.execute(select(ApNaoConformidade).where(filtro_nc))
         nao_conformidades: list[dict[str, Any]] = []
         for nc in nc_result.scalars().all():
             nc_payload = _load(nc.payload)
@@ -670,7 +694,7 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             nao_conformidades.append(nc_payload)
         payload["naoConformidades"] = nao_conformidades
 
-        devolucoes_result = await self.session.execute(select(ApDevolucao))
+        devolucoes_result = await self.session.execute(select(ApDevolucao).where(filtro_devolucao))
         devolucoes: list[dict[str, Any]] = []
         for devolucao in devolucoes_result.scalars().all():
             devolucao_payload = _load(devolucao.payload)

@@ -19,6 +19,8 @@ O sistema MUST reabrir os grupos devolvidos da solicitação ao registrar `NOVA_
 ### Requirement: Reabertura de caso devolvido
 O sistema MUST reativar um caso devolvido regularizado sem apagar nem sobrescrever os registros anteriores da ocorrência.
 
+> **Ressalva provisória:** A reabertura de casos já em etapas posteriores à recepção é regra provisória e será revisada junto com a implementação do módulo de macroscopia.
+
 #### Scenario: Caso devolvido retoma o estado ativo anterior
 - **WHEN** a devolução pertence a um caso em `DEVOLVIDO` e a nova amostra é marcada como recebida
 - **THEN** o caso retorna ao estado ativo salvo na ocorrência, ou a `RECEBIDO` quando o registro legado não possuir esse estado, e recebe um evento imutável `FLUXO_REABERTO`

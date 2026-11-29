@@ -3,6 +3,8 @@
 ## Purpose
 Define a relação rastreável entre um caso de origem e seus exames derivados, permitindo localizar a origem e acompanhar IHQs e Revisões relacionadas sem misturar seus ciclos operacionais.
 
+> **Justificativa de domínio (`REVISAO`) e heurística provisória:** A inclusão de `REVISAO` como 6º tipo de exame no sistema é respaldada pelo BPMN HC6 e pela aba `Rev. Int.` da planilha HC2 do serviço. A detecção automática de pedidos de Revisão a partir do campo `descricao_material` no CSV do AGHU é uma heurística provisória baseada nos dados reais observados e está sujeita à confirmação oficial com a unidade do HC.
+
 ## Requirements
 
 ### Requirement: Relação entre caso derivado e caso de origem
