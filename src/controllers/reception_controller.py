@@ -348,8 +348,9 @@ class ReceptionController:
                 resultado["amostraBipada"] = meta_amostra.get("amostraBipada")
             return resultado
 
-        solicitacao = exames[0]
-        if solicitacao["situacaoRecepcao"] == "DEVOLVIDA":
+        devolvidos = [exame for exame in exames if exame["situacaoRecepcao"] == "DEVOLVIDA"]
+        if devolvidos:
+            solicitacao = devolvidos[0]
             devolucao = next(
                 (item for item in await self.provider.listar_devolucoes() if item["id"] == solicitacao.get("devolucaoId")),
                 None,
@@ -368,7 +369,7 @@ class ReceptionController:
         if cancelados and len(cancelados) == len(exames):
             resultado = {
                 "tipo": "CANCELADA",
-                "solicitacao": solicitacao,
+                "solicitacao": cancelados[0],
                 "cancelamentos": [exame.get("cancelamento") for exame in cancelados],
             }
             if meta_amostra:
@@ -679,19 +680,19 @@ class ReceptionController:
             if grupo_hp["situacaoRecepcao"] != "RECEBIDA" or not grupo_hp.get("casoNumero"):
                 raise HTTPException(
                     status_code=422,
-                    detail="Receba o HP desta solicitaÃ§Ã£o junto ou antes da IHQ.",
+                    detail="Receba o HP desta solicitação junto ou antes da IHQ.",
                 )
             numero_caso_hp = normalizar_codigo(grupo_hp["casoNumero"])
             if numero_origem_informado != numero_caso_hp:
                 raise HTTPException(
                     status_code=422,
-                    detail="A IHQ deve ser vinculada ao HP da mesma solicitaÃ§Ã£o.",
+                    detail="A IHQ deve ser vinculada ao HP da mesma solicitação.",
                 )
             numero_caso = numero_caso_hp
         else:
             numero_caso = numero_origem_informado
         if not numero_caso:
-            raise HTTPException(status_code=422, detail="Selecione o histopatolÃ³gico associado.")
+            raise HTTPException(status_code=422, detail="Selecione o histopatológico associado.")
         caso = await self.provider.buscar_caso(numero_caso)
         if caso is None:
             raise HTTPException(status_code=404, detail=f"Caso {numero_caso} não encontrado.")

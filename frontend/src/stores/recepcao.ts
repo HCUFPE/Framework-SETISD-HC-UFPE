@@ -199,7 +199,7 @@ export const useRecepcaoStore = defineStore('recepcao', () => {
       case 'DEVOLVIDA':
         return {
           texto: `A solicitação ${leitura.solicitacao.codigoSolicitacao} foi devolvida em ${formatarData(leitura.devolvidaEm)} por não conformidade: ${TIPOS_NAO_CONFORMIDADE[leitura.tipoNaoConformidade]}.`,
-          dica: 'Aguarde a nova amostra com uma nova solicitação do AGHU.',
+          dica: 'Regularize a ocorrência na tela de Devoluções para reabrir esta solicitação ou aguarde uma nova solicitação do AGHU.',
         };
       case 'CANCELADA':
         return {

@@ -724,6 +724,80 @@ def test_ihq_sem_hp_na_solicitacao_permite_origem_manual(client):
     assert resposta.json()["solicitacao"]["ihqCasoNumero"] == caso_existente["numeroInterno"]
 
 
+def test_mensagens_erro_vinculo_ihq_preservam_acentuacao_utf8(client):
+    headers = token(client, "recepcionista")
+
+    sem_origem = client.post(
+        "/api/ap/recebimentos/ihq",
+        headers=headers,
+        json={
+            "solicitacaoId": "7712356:IHQ",
+            "casoOrigemNumero": "   ",
+        },
+    )
+    assert sem_origem.status_code == 422
+    assert sem_origem.json()["detail"] == "Selecione o histopatológico associado."
+
+    hp_id = criar_grupo_hp_para_ihq(client)
+    outro_hp = receber(client)
+
+    antes_do_hp = client.post(
+        "/api/ap/recebimentos/ihq",
+        headers=headers,
+        json={
+            "solicitacaoId": "7712356:IHQ",
+            "casoOrigemNumero": outro_hp["numeroInterno"],
+        },
+    )
+    assert antes_do_hp.status_code == 422
+    assert antes_do_hp.json()["detail"] == "Receba o HP desta solicitação junto ou antes da IHQ."
+
+    receber(client, hp_id, "HP")
+    outra_solicitacao = client.post(
+        "/api/ap/recebimentos/ihq",
+        headers=headers,
+        json={
+            "solicitacaoId": "7712356:IHQ",
+            "casoOrigemNumero": outro_hp["numeroInterno"],
+        },
+    )
+    assert outra_solicitacao.status_code == 422
+    assert outra_solicitacao.json()["detail"] == "A IHQ deve ser vinculada ao HP da mesma solicitação."
+
+
+def test_leitura_solicitacao_com_grupo_cancelado_e_outro_devolvido_retorna_devolvida(client):
+    coordenacao = token(client, "recepcao-coordenacao")
+    recepcao = token(client, "recepcionista")
+
+    cancelamento = client.post(
+        "/api/ap/solicitacoes/cancelamento",
+        headers=coordenacao,
+        json={"solicitacaoId": "7712301:CG", "motivo": "Exame dispensado"},
+    )
+    assert cancelamento.status_code == 200, cancelamento.text
+
+    rejeicao = client.post(
+        "/api/ap/nao-conformidades",
+        headers=recepcao,
+        json={
+            "contexto": {"tipo": "SOLICITACAO", "solicitacaoIds": ["7712301:HP"]},
+            "tipo": "IDENTIFICACAO_ILEGIVEL",
+            "novaAmostraSolicitada": True,
+            "observacao": "Etiqueta ilegível na amostra HP.",
+        },
+    )
+    assert rejeicao.status_code == 201, rejeicao.text
+    devolucao = rejeicao.json()
+
+    leitura = client.get("/api/ap/solicitacoes/7712301", headers=recepcao)
+    assert leitura.status_code == 200, leitura.text
+    dados = leitura.json()
+    assert dados["tipo"] == "DEVOLVIDA"
+    assert dados["solicitacao"]["id"] == "7712301:HP"
+    assert dados["tipoNaoConformidade"] == "IDENTIFICACAO_ILEGIVEL"
+    assert dados["devolvidaEm"] == devolucao["devolvidaEm"]
+
+
 def test_ihq_manual_preserva_permissoes_e_impressao_nao_tem_endpoint(client):
     headers = token(client, "recepcionista")
     caso = receber(client)

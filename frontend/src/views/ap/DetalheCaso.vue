@@ -80,7 +80,7 @@
 
         <Alert v-if="caso.casoOrigem" variant="info" title="Caso de origem">
           <router-link
-            :to="`/casos/${encodeURIComponent(caso.casoOrigem.numeroInterno)}`"
+            :to="rotaDoCaso(caso.casoOrigem.numeroInterno)"
             class="font-bold text-paper-primary-strong underline hover:no-underline"
           >
             {{ caso.casoOrigem.numeroInterno }} · {{ TIPOS_EXAME[caso.casoOrigem.tipoExame].nome }}
@@ -141,7 +141,7 @@
                       </div>
                       <router-link
                         v-if="derivado.navegavel && derivado.numeroInterno"
-                        :to="`/casos/${encodeURIComponent(derivado.numeroInterno)}`"
+                        :to="rotaDoCaso(derivado.numeroInterno)"
                         class="focus-ring rounded px-2 py-1 text-sm font-semibold text-paper-primary-strong hover:underline"
                       >Abrir caso derivado</router-link>
                       <button v-else type="button" class="focus-ring rounded px-2 py-1 text-sm font-semibold text-paper-primary-strong hover:underline" @click="aba = 'ihq'">
@@ -363,6 +363,7 @@ import {
 } from '../../constants/ap';
 import { resumoMaterial, rotuloQuantidadeAmostras } from '../../helpers/aghu';
 import { formatarDataHora, horasDesde, tempoDecorrido } from '../../helpers/formato';
+import { rotaDoCaso } from '../../helpers/rotas';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
 import type { EtapaCodigo, ItemMaterial, TipoImpressao, TipoItemMaterial } from '../../types/ap';
