@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import re
 from typing import List, Dict, Any, Optional, Tuple
 
 from fastapi import HTTPException, status
@@ -105,8 +106,12 @@ def _mapear_linha(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     sigla = _texto(row, "sigla_exame").strip().upper()
     nome_exame = _texto(row, "nome_exame")
     nome_normalizado = _normalizar_texto(nome_exame)
+    descricao_normalizada = _normalizar_texto(_texto(row, "descricao_material"))
     tipo = SIGLA_PARA_TIPO_EXAME.get(sigla)
-    if tipo is None and (sigla.startswith("REV") or "REVISAO" in nome_normalizado):
+    if sigla.startswith("REV") or "REVISAO" in nome_normalizado:
+        tipo = "REVISAO"
+    # Regra provisória baseada no CSV real do HC até confirmação oficial com a unidade.
+    elif tipo is not None and tipo not in ("IHQ", "CO") and re.search(r"\bREVISAO\b", descricao_normalizada):
         tipo = "REVISAO"
     if tipo is None:
         return None

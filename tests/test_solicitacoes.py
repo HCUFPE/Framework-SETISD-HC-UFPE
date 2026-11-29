@@ -71,6 +71,38 @@ def test_mapeia_revisao_por_sigla_ou_nome_do_exame():
     assert resultado["tipoExameSugerido"] == "REVISAO"
 
 
+def test_mapeia_revisao_por_descricao_do_material():
+    revisao = _mapear_linha({
+        "sigla_exame": "APECR",
+        "codigo_solicitacao": "900011",
+        "numero_amostra": "1",
+        "nome_exame": "ANATOMOPATOLOGICO",
+        "descricao_material": "REVISÃO DE LÂMINA HP-2094 26",
+    })
+    assert revisao is not None
+    assert revisao["tipoExameSugerido"] == "REVISAO"
+
+    hp_comum = _mapear_linha({
+        "sigla_exame": "APECR",
+        "codigo_solicitacao": "900012",
+        "numero_amostra": "1",
+        "nome_exame": "ANATOMOPATOLOGICO",
+        "descricao_material": "BIÓPSIA GÁSTRICA",
+    })
+    assert hp_comum is not None
+    assert hp_comum["tipoExameSugerido"] == "HP"
+
+    ihq_com_revisao = _mapear_linha({
+        "sigla_exame": "IMUHI",
+        "codigo_solicitacao": "900013",
+        "numero_amostra": "1",
+        "nome_exame": "IMUNO-HISTOQUIMICA",
+        "descricao_material": "REVISÃO DE LÂMINA HP-2094 26",
+    })
+    assert ihq_com_revisao is not None
+    assert ihq_com_revisao["tipoExameSugerido"] == "IHQ"
+
+
 def test_origens_mapeadas(api, headers):
     """As quatro origens do AGHU são convertidas para os códigos do SAP."""
     itens = api.get("/api/solicitacoes", headers=headers).json()
