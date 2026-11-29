@@ -124,7 +124,8 @@ export const casoServiceMock: CasoService = {
     exigirAghuDisponivel();
     const solicitacao = solicitacaoPendente(input.solicitacaoId);
     if (solicitacao.amostras.length === 0) throw new ServiceError(422, 'O exame não tem amostras no AGHU.');
-    if (!input.procedimento.trim()) throw new ServiceError(400, 'Selecione o procedimento.');
+    const procedimento = input.procedimento?.trim() ?? '';
+    if (input.tipoExame !== 'REVISAO' && !procedimento) throw new ServiceError(400, 'Selecione o procedimento.');
 
     const agora = agoraIso();
     const numero = proximoNumero(input.tipoExame, db.casos.map((c) => c.numeroInterno));
@@ -158,7 +159,7 @@ export const casoServiceMock: CasoService = {
       dataEntradaSap: agora,
       responsavelEntrada: usuario,
       urgente: input.urgente,
-      procedimento: input.procedimento,
+      procedimento,
       quantidade,
       observacoes: input.observacoes?.trim() || undefined,
       etapas: [

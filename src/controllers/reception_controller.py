@@ -491,7 +491,8 @@ class ReceptionController:
         amostras = solicitacao.get("amostras") or []
         if not amostras:
             raise HTTPException(status_code=422, detail="O exame não tem amostras no AGHU.")
-        if not str(entrada["procedimento"]).strip():
+        procedimento = str(entrada.get("procedimento") or "").strip()
+        if tipo != "REVISAO" and not procedimento:
             raise HTTPException(status_code=400, detail="Selecione o procedimento.")
 
         origem: dict[str, Any] | None = None
@@ -554,7 +555,7 @@ class ReceptionController:
             "dataEntradaSap": agora,
             "responsavelEntrada": responsavel,
             "urgente": entrada["urgente"],
-            "procedimento": entrada["procedimento"],
+            "procedimento": procedimento,
             "quantidade": quantidade,
             "observacoes": str(entrada.get("observacoes") or "").strip() or None,
             "etapas": [

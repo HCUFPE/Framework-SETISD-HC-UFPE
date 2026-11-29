@@ -398,7 +398,7 @@ export interface ConfirmarEntradaInput {
   solicitacaoId: string;
   tipoExame: TipoCasoPrincipal;
   urgente: boolean;
-  procedimento: string;
+  procedimento?: string;
   observacoes?: string;
   casoOrigemNumero?: string;
   tipoDerivacao?: 'REVISAO';

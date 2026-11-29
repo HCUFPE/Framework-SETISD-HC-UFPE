@@ -447,7 +447,7 @@ const camposResumo = computed(() => {
     { rotulo: 'Etapa atual', valor: c.etapaAtual ? ETAPAS[c.etapaAtual] : 'Fluxo concluído' },
     { rotulo: 'Tempo na etapa atual', valor: naEtapa, alerta: acimaDoPrazo ? 'Acima do prazo padrão' : undefined },
     { rotulo: 'Data de entrada', valor: formatarDataHora(c.dataEntradaSap) },
-    { rotulo: 'Procedimento', valor: c.procedimento },
+    { rotulo: 'Procedimento', valor: c.procedimento || NAO_INFORMADO },
     { rotulo: 'Quantidade de amostras', valor: String(c.quantidade) },
     { rotulo: 'Responsável pela entrada', valor: c.responsavelEntrada.nome },
     { rotulo: 'Solicitação AGHU', valor: c.solicitacao.codigoSolicitacao },
@@ -463,7 +463,7 @@ const camposRecepcao = computed(() => {
     { rotulo: 'Tipo de exame', valor: `${c.tipoExame} · ${TIPOS_EXAME[c.tipoExame].nome}` },
     { rotulo: 'Quantidade de amostras', valor: rotuloQuantidadeAmostras(c.quantidade) },
     { rotulo: 'Urgente', valor: c.urgente ? 'Sim' : 'Não' },
-    { rotulo: 'Procedimento', valor: c.procedimento },
+    { rotulo: 'Procedimento', valor: c.procedimento || NAO_INFORMADO },
     { rotulo: 'Observações', valor: c.observacoes || '—', largo: true },
   ];
 });

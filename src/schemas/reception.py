@@ -21,7 +21,7 @@ class ConfirmarEntradaInput(PayloadRecepcao):
     solicitacao_id: str = Field(min_length=1)
     tipo_exame: Literal["HP", "CG", "CCV", "CO", "REVISAO"]
     urgente: bool
-    procedimento: str = Field(min_length=1)
+    procedimento: str = ""
     observacoes: str | None = None
     caso_origem_numero: str | None = Field(default=None, min_length=1)
     tipo_derivacao: Literal["REVISAO"] | None = None
@@ -29,7 +29,9 @@ class ConfirmarEntradaInput(PayloadRecepcao):
 
     @model_validator(mode="after")
     def validar_origem_revisao(self) -> "ConfirmarEntradaInput":
-        """Exige origem apenas para Revisão e impede metadados de derivação indevidos."""
+        """Exige procedimento para exames principais e origem apenas para Revisão."""
+        if self.tipo_exame != "REVISAO" and not self.procedimento.strip():
+            raise ValueError("Selecione o procedimento.")
         if self.tipo_exame == "REVISAO":
             if not self.caso_origem_numero:
                 raise ValueError("Informe o caso de origem da Revisão.")

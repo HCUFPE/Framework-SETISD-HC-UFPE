@@ -248,6 +248,41 @@ def test_revisao_recusa_caso_de_origem_cancelado(client):
     assert "não pode receber Revisão" in resposta.json()["detail"]
 
 
+def test_revisao_aceita_procedimento_vazio_enquanto_hp_exige_procedimento(client):
+    headers = token(client, "recepcionista")
+    hp_sem_procedimento = client.post(
+        "/api/ap/recebimentos",
+        headers=headers,
+        json={
+            "solicitacaoId": "7712301:HP",
+            "tipoExame": "HP",
+            "urgente": False,
+            "procedimento": "",
+        },
+    )
+    assert hp_sem_procedimento.status_code == 400
+    assert "procedimento" in hp_sem_procedimento.json()["detail"].lower()
+
+    origem = receber(client)
+    grupo = criar_grupo_revisao(client, "7712393", origem["solicitacao"]["prontuario"])
+    revisao = client.post(
+        "/api/ap/recebimentos",
+        headers=headers,
+        json={
+            "solicitacaoId": grupo,
+            "tipoExame": "REVISAO",
+            "urgente": False,
+            "procedimento": "",
+            "casoOrigemNumero": origem["numeroInterno"],
+            "tipoDerivacao": "REVISAO",
+        },
+    )
+    assert revisao.status_code == 201, revisao.text
+    assert revisao.json()["numeroInterno"].startswith("REV-")
+    assert revisao.json()["procedimento"] == ""
+    assert revisao.json()["casoOrigemNumero"] == origem["numeroInterno"]
+
+
 def test_cancelamento_de_exame_preserva_grupo_irmao_e_audita(client):
     headers = token(client, "recepcao-coordenacao")
     resposta = client.post(
