@@ -19,6 +19,7 @@ from ..controllers import agendamento_controller as controller
 from ..dependencies import get_slot_provider
 from ..helpers.string_helper import parse_datetime
 from ..models.forms_integration import Solicitacao
+from ..providers.implementations.slot_provider import para_iso
 from ..providers.interfaces.slot_provider_interface import SlotProviderInterface
 from ..resources.database import get_app_db_session
 
@@ -239,6 +240,13 @@ class ContatoPayload(BaseModel):
     resultado: str = Field(min_length=1)
     observacao: Optional[str] = None
     operador: str = Field(min_length=1)
+
+
+class WhatsAppEnvioPayload(BaseModel):
+    """Registro do envio de mensagem montada no WhatsApp (wa.me)."""
+
+    operador: str = Field(min_length=1)
+    observacao: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -493,6 +501,26 @@ async def validar_solicitacao(
         solicitacao_id=solicitacao_id,
         justificativas=payload.justificativas,
         autor=str(current_user.get("username") or "operador"),
+        ip=_ip(request),
+    )
+
+
+@solicitacoes_router.post(
+    "/{solicitacao_id}/whatsapp-envio", status_code=status.HTTP_201_CREATED
+)
+async def registrar_envio_whatsapp(
+    solicitacao_id: str,
+    payload: WhatsAppEnvioPayload,
+    request: Request,
+    db: AsyncSession = Depends(get_app_db_session),
+    current_user: dict = Depends(verificar_escrita),
+):
+    """Registra envio de mensagem via WhatsApp após validação e move para AGUARDANDO_CONFIRMACAO."""
+    return await controller.registrar_envio_whatsapp(
+        db,
+        solicitacao_id=solicitacao_id,
+        operador=payload.operador,
+        observacao=payload.observacao,
         ip=_ip(request),
     )
 

@@ -246,6 +246,7 @@
       :ocupado="store.carregando"
       @close="store.fechar()"
       @validar="validar"
+      @enviar-whatsapp="enviarWhatsApp"
       @contato="contatar"
       @efetuar-marcacao="efetuarMarcacao"
     />
@@ -387,9 +388,14 @@ async function validar(justificativa: string): Promise<void> {
   if (!store.erro) toast.success('Dados validados e assinados eletronicamente.');
 }
 
-async function contatar(resultado: ResultadoContato, observacao: string): Promise<void> {
-  await store.contatar(resultado, observacao);
-  if (!store.erro) toast.info('Contato registrado no histórico.');
+async function enviarWhatsApp(): Promise<void> {
+  const ok = await store.enviarWhatsApp();
+  if (ok) toast.success('WhatsApp aberto e envio registrado. Solicitação em Aguardando confirmação.');
+}
+
+async function contatar(resultado: ResultadoContato, observacao: string, canal: string): Promise<void> {
+  await store.contatar(resultado, observacao, canal);
+  if (!store.erro) toast.info('Resposta do paciente registrada no histórico.');
 }
 
 /** Leva o paciente já identificado para a fila de agendamento do calendário. */

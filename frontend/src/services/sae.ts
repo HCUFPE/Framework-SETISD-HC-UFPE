@@ -157,19 +157,80 @@ export async function validarSolicitacao(id: string, justificativa: string, auto
   return clonar(solicitacao);
 }
 
+const STATUS_PERMITIDOS_WHATSAPP = new Set([
+  'AGUARDANDO_CONTATO',
+  'AGUARDANDO_CONFIRMACAO',
+  'AGUARDANDO_REAGENDAMENTO',
+  'NAO_CONFIRMADO',
+]);
+
+/**
+ * Registra o envio da mensagem montada no WhatsApp (wa.me) após validação.
+ * Move a solicitação para AGUARDANDO_CONFIRMACAO até o retorno do paciente.
+ */
+export async function registrarEnvioWhatsApp(
+  id: string,
+  operador: string,
+  observacao = '',
+): Promise<Solicitacao> {
+  if (!USAR_MOCKS) {
+    await api.post(`/api/solicitacoes/${id}/whatsapp-envio`, {
+      operador,
+      observacao: observacao || undefined,
+    });
+    return obterSolicitacao(id);
+  }
+  await pausa();
+  const solicitacao = mockDb.solicitacoes.find((item) => item.id === id);
+  if (!solicitacao) throw new Error('Solicitação não encontrada.');
+  const pendentes = solicitacao.divergencias.filter((divergencia) => !divergencia.tratada);
+  if (pendentes.length > 0) {
+    throw new Error('Corrija e valide as divergências pendentes antes de enviar a mensagem no WhatsApp.');
+  }
+  if (!STATUS_PERMITIDOS_WHATSAPP.has(solicitacao.status)) {
+    throw new Error('A solicitação precisa estar corrigida e validada antes de enviar a mensagem no WhatsApp.');
+  }
+  solicitacao.contatos.push({
+    id: `con-${crypto.randomUUID()}`,
+    realizadoEm: agoraIso(),
+    canal: 'WHATSAPP',
+    resultado: 'MENSAGEM_ENVIADA',
+    operador,
+    observacao: observacao.trim() || 'Mensagem montada aberta no WhatsApp (wa.me).',
+  });
+  solicitacao.status = 'AGUARDANDO_CONFIRMACAO';
+  solicitacao.historico.push({
+    id: `hist-${crypto.randomUUID()}`,
+    em: agoraIso(),
+    acao: 'Mensagem enviada via WhatsApp',
+    autor: operador,
+    categoria: 'NEGOCIO_CLINICO',
+    detalhes: 'Solicitação encaminhada para Aguardando confirmação (aguardando resposta do paciente).',
+  });
+  registrar(
+    'Envio de mensagem WhatsApp',
+    operador,
+    'NEGOCIO_CLINICO',
+    `${solicitacao.protocolo} → AGUARDANDO_CONFIRMACAO.`,
+  );
+  return clonar(solicitacao);
+}
+
 export async function registrarContato(
   id: string,
   resultado: ResultadoContato,
   operador: string,
   observacao: string,
+  canal = 'WHATSAPP',
 ): Promise<Solicitacao> {
   if (!USAR_MOCKS) {
-    const { data } = await api.post<Solicitacao>(`/api/solicitacoes/${id}/contatos`, {
+    await api.post(`/api/solicitacoes/${id}/contatos`, {
+      canal,
       resultado,
       operador,
       observacao,
     });
-    return data;
+    return obterSolicitacao(id);
   }
   await pausa();
   const solicitacao = mockDb.solicitacoes.find((item) => item.id === id);
@@ -177,7 +238,7 @@ export async function registrarContato(
   solicitacao.contatos.push({
     id: `con-${crypto.randomUUID()}`,
     realizadoEm: agoraIso(),
-    canal: 'Telefone',
+    canal,
     resultado,
     operador,
     observacao,
@@ -188,7 +249,7 @@ export async function registrarContato(
   solicitacao.historico.push({
     id: `hist-${crypto.randomUUID()}`,
     em: agoraIso(),
-    acao: `Contato registrado: ${resultado.toLowerCase().replace('_', ' ')}`,
+    acao: `Contato registrado (${canal}): ${resultado.toLowerCase().replace('_', ' ')}`,
     autor: operador,
     categoria: 'NEGOCIO_CLINICO',
     detalhes: observacao || 'Registro de retorno do contato com o paciente.',

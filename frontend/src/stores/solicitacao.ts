@@ -70,11 +70,30 @@ export const useSolicitacaoStore = defineStore('solicitacao', () => {
     }
   }
 
-  async function contatar(resultado: ResultadoContato, observacao: string): Promise<void> {
+  async function enviarWhatsApp(observacao = ''): Promise<boolean> {
+    if (!selecionada.value) return false;
+    const autor = useAuthStore().user?.displayName?.[0] ?? 'Operador';
+    erro.value = '';
+    try {
+      await sae.registrarEnvioWhatsApp(selecionada.value.id, autor, observacao);
+      await Promise.all([carregar(), abrir(selecionada.value.id)]);
+      return true;
+    } catch (e) {
+      erro.value = e instanceof Error ? e.message : 'Não foi possível registrar o envio no WhatsApp.';
+      return false;
+    }
+  }
+
+  async function contatar(
+    resultado: ResultadoContato,
+    observacao: string,
+    canal = 'WHATSAPP',
+  ): Promise<void> {
     if (!selecionada.value) return;
     const autor = useAuthStore().user?.displayName?.[0] ?? 'Operador';
+    erro.value = '';
     try {
-      await sae.registrarContato(selecionada.value.id, resultado, autor, observacao);
+      await sae.registrarContato(selecionada.value.id, resultado, autor, observacao, canal);
       await Promise.all([carregar(), abrir(selecionada.value.id)]);
     } catch (e) {
       erro.value = e instanceof Error ? e.message : 'Não foi possível registrar o contato.';
@@ -138,6 +157,7 @@ export const useSolicitacaoStore = defineStore('solicitacao', () => {
     abrir,
     fechar,
     validar,
+    enviarWhatsApp,
     contatar,
     agendar,
     agendarDaFila,

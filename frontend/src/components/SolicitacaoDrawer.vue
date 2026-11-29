@@ -83,26 +83,131 @@
 
           <section v-if="podeEditar" class="rounded-lg bg-white p-5 shadow-paper">
             <h3 class="mb-4 font-semibold text-paper-text">Ações do operador (assinatura eletrônica)</h3>
-            <div class="space-y-4">
+            <div class="space-y-5">
+              <!-- Passo 1: Corrigir e validar -->
               <div>
-                <label class="form-label" for="justificativa">Justificativa da validação</label>
+                <div class="mb-1 flex items-center justify-between gap-2">
+                  <label class="form-label mb-0" for="justificativa">1. Corrigir e validar solicitação</label>
+                  <span
+                    v-if="estaValidada"
+                    class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"
+                  >
+                    Validada
+                  </span>
+                </div>
                 <textarea id="justificativa" v-model="justificativa" class="form-control" rows="2" placeholder="Obrigatória quando houver divergência pendente"></textarea>
                 <Button variant="primary" class="mt-2" :loading="ocupado" @click="emit('validar', justificativa)">Corrigir e validar</Button>
               </div>
 
+              <!-- Passo 2: Enviar mensagem no WhatsApp (Click-to-Chat) -->
               <div class="border-t border-gray-100 pt-4">
-                <label class="form-label" for="resultado-contato">Retorno do contato com o paciente</label>
-                <div class="flex flex-col gap-2 md:flex-row">
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <label class="form-label mb-0" for="mensagem-whatsapp">2. Enviar mensagem no WhatsApp</label>
+                  <span
+                    v-if="ultimoEnvioWhatsApp"
+                    class="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-700"
+                  >
+                    Enviada em {{ formatarDataHora(ultimoEnvioWhatsApp.realizadoEm) }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="!podeEnviarWhatsApp"
+                  class="rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600"
+                >
+                  {{ motivoBloqueioWhatsApp }}
+                </div>
+
+                <div v-else class="space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                    <span>
+                      Destinatário: <strong>{{ solicitacao.telefone || 'Não informado' }}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      class="text-paper-primary hover:underline"
+                      @click="restaurarMensagemPadrao"
+                    >
+                      Restaurar texto padrão
+                    </button>
+                  </div>
+
+                  <p
+                    v-if="!linkWhatsApp"
+                    class="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800"
+                  >
+                    Telefone inválido ou ausente para WhatsApp. Verifique o cadastro ou registre o contato por telefone abaixo.
+                  </p>
+
+                  <textarea
+                    id="mensagem-whatsapp"
+                    v-model="mensagemWhatsApp"
+                    class="form-control"
+                    rows="3"
+                    placeholder="Mensagem montada para enviar ao paciente pelo WhatsApp"
+                  ></textarea>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="success"
+                      :disabled="!linkWhatsApp || !mensagemWhatsApp.trim()"
+                      :loading="ocupado"
+                      @click="abrirWhatsAppERegistrar"
+                    >
+                      {{ ultimoEnvioWhatsApp ? 'Reenviar no WhatsApp' : 'Enviar no WhatsApp' }}
+                    </Button>
+                    <span class="text-xs text-gray-500">
+                      Abre o WhatsApp com a mensagem pronta e move o status para <strong>Aguardando confirmação</strong>.
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Passo 3: Registrar resposta do paciente -->
+              <div class="border-t border-gray-100 pt-4">
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <label class="form-label mb-0" for="resultado-contato">3. Registrar resposta do paciente</label>
+                  <span
+                    v-if="temAceite"
+                    class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"
+                  >
+                    Aceite registrado
+                  </span>
+                </div>
+
+                <div
+                  v-if="!podeRegistrarResposta"
+                  class="rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600"
+                >
+                  <p>{{ motivoBloqueioResposta }}</p>
+                  <button
+                    v-if="podeEnviarWhatsApp && !linkWhatsApp"
+                    type="button"
+                    class="mt-2 font-medium text-paper-primary hover:underline"
+                    @click="usarFallbackTelefone = true"
+                  >
+                    Registrar contato por telefone (sem WhatsApp)
+                  </button>
+                </div>
+
+                <div v-else class="flex flex-col gap-2 md:flex-row">
                   <select id="resultado-contato" v-model="resultado" class="form-control">
                     <option value="ACEITE">Aceite</option>
                     <option value="RECUSA">Recusa</option>
                     <option value="SEM_RESPOSTA">Sem resposta</option>
                   </select>
-                  <input v-model="observacao" class="form-control" placeholder="Observação do contato" />
-                  <Button variant="info" :loading="ocupado" @click="emit('contato', resultado, observacao)">Registrar contato</Button>
+                  <input v-model="observacao" class="form-control" placeholder="Observação da resposta do paciente" />
+                  <Button
+                    variant="info"
+                    :loading="ocupado"
+                    @click="emit('contato', resultado, observacao, canalResposta)"
+                  >
+                    Registrar resposta
+                  </Button>
                 </div>
               </div>
 
+              <!-- Passo 4: Efetuar marcação -->
               <div class="border-t border-gray-100 pt-4">
                 <p class="mb-2 text-sm text-gray-700">
                   Encaminhe o paciente com os dados já preenchidos para a fila de agendamento.
@@ -133,7 +238,15 @@ import HistoryTimeline from './HistoryTimeline.vue';
 import PriorityBadge from './PriorityBadge.vue';
 import StatusBadge from './StatusBadge.vue';
 import { formatarDataHora } from '../utils/format';
-import type { ResultadoContato, Solicitacao } from '../types/sae';
+import { gerarLinkWhatsApp, montarMensagemWhatsApp } from '../utils/whatsapp';
+import type { ResultadoContato, Solicitacao, StatusSolicitacao } from '../types/sae';
+
+const STATUS_VALIDADOS_WHATSAPP: StatusSolicitacao[] = [
+  'AGUARDANDO_CONTATO',
+  'AGUARDANDO_CONFIRMACAO',
+  'AGUARDANDO_REAGENDAMENTO',
+  'NAO_CONFIRMADO',
+];
 
 const props = defineProps<{ solicitacao: Solicitacao | null; podeEditar: boolean; erro?: string; ocupado?: boolean }>();
 
@@ -141,20 +254,96 @@ const props = defineProps<{ solicitacao: Solicitacao | null; podeEditar: boolean
 const divergenciasPendentes = computed(() =>
   props.solicitacao?.divergencias.filter((divergencia) => !divergencia.tratada) ?? []);
 
+const estaValidada = computed(() => Boolean(
+  props.solicitacao
+  && divergenciasPendentes.value.length === 0
+  && props.solicitacao.status !== 'RECEBIDA'
+  && props.solicitacao.status !== 'PENDENTE_CORRECAO',
+));
+
+const podeEnviarWhatsApp = computed(() => Boolean(
+  props.solicitacao
+  && estaValidada.value
+  && STATUS_VALIDADOS_WHATSAPP.includes(props.solicitacao.status),
+));
+
+const motivoBloqueioWhatsApp = computed(() => {
+  if (!props.solicitacao) return '';
+  if (props.solicitacao.status === 'AGENDADA' || props.solicitacao.status === 'CANCELADA') {
+    return 'Esta solicitação já está finalizada e não aceita novo envio de confirmação.';
+  }
+  if (divergenciasPendentes.value.length > 0) {
+    return 'Existem divergências pendentes. Corrija e valide a solicitação no Passo 1 antes de enviar a mensagem no WhatsApp.';
+  }
+  return 'Corrija e valide a solicitação no Passo 1 antes de enviar a mensagem no WhatsApp.';
+});
+
+const ultimoEnvioWhatsApp = computed(() => {
+  const contatos = props.solicitacao?.contatos ?? [];
+  for (let i = contatos.length - 1; i >= 0; i -= 1) {
+    if (contatos[i].resultado === 'MENSAGEM_ENVIADA') return contatos[i];
+  }
+  return null;
+});
+
+const temAceite = computed(() => Boolean(
+  props.solicitacao?.contatos.some((contato) => contato.resultado === 'ACEITE'),
+));
+
+const usarFallbackTelefone = ref(false);
+
+const podeRegistrarResposta = computed(() => Boolean(
+  props.solicitacao
+  && estaValidada.value
+  && (props.solicitacao.status === 'AGUARDANDO_CONFIRMACAO' || usarFallbackTelefone.value),
+));
+
+const motivoBloqueioResposta = computed(() => {
+  if (!estaValidada.value) {
+    return 'Valide a solicitação (Passo 1) e envie a mensagem no WhatsApp (Passo 2) antes de registrar a resposta do paciente.';
+  }
+  return 'Envie primeiro a mensagem no WhatsApp (Passo 2) para aguardar a resposta do paciente.';
+});
+
+const canalResposta = computed(() => (usarFallbackTelefone.value ? 'TELEFONE' : 'WHATSAPP'));
+
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'validar', justificativa: string): void;
-  (e: 'contato', resultado: ResultadoContato, observacao: string): void;
+  (e: 'enviar-whatsapp'): void;
+  (e: 'contato', resultado: ResultadoContato, observacao: string, canal: string): void;
   (e: 'efetuar-marcacao', solicitacao: Solicitacao): void;
 }>();
 
 const justificativa = ref('');
 const observacao = ref('');
 const resultado = ref<ResultadoContato>('ACEITE');
+const mensagemWhatsApp = ref('');
+
+const linkWhatsApp = computed(() => (
+  props.solicitacao ? gerarLinkWhatsApp(props.solicitacao.telefone, mensagemWhatsApp.value) : null
+));
+
+function restaurarMensagemPadrao(): void {
+  mensagemWhatsApp.value = props.solicitacao ? montarMensagemWhatsApp(props.solicitacao) : '';
+}
+
+function abrirWhatsAppERegistrar(): void {
+  const url = linkWhatsApp.value;
+  if (!url) return;
+  window.open(url, '_blank', 'noopener,noreferrer');
+  emit('enviar-whatsapp');
+}
 
 watch(() => props.solicitacao?.id, () => {
   justificativa.value = '';
   observacao.value = '';
   resultado.value = 'ACEITE';
+  usarFallbackTelefone.value = false;
+  restaurarMensagemPadrao();
 }, { immediate: true });
+
+watch(() => props.solicitacao?.agendamento?.dataHora, () => {
+  restaurarMensagemPadrao();
+});
 </script>

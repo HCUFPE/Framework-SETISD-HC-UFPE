@@ -1493,3 +1493,131 @@ def test_edicao_em_lote_bloqueia_coordenacao(cliente):
         headers=_headers(COORDENACAO),
     )
     assert resposta.status_code == 403
+
+
+def test_whatsapp_envio_bloqueia_solicitacao_nao_validada_ou_com_divergencia(cliente):
+    cliente, caminho = cliente
+    sid_recebida, _ = _inserir_solicitacao(
+        caminho, prontuario="90000301", status="RECEBIDA", aceite=False
+    )
+    resp_recebida = cliente.post(
+        f"/api/solicitacoes/{sid_recebida}/whatsapp-envio",
+        json={"operador": "operador"},
+        headers=_headers(OPERADOR),
+    )
+    assert resp_recebida.status_code == 422
+
+    sid_div, _ = _inserir_solicitacao(
+        caminho,
+        prontuario="90000302",
+        status="AGUARDANDO_CONTATO",
+        divergencia=True,
+        aceite=False,
+    )
+    resp_div = cliente.post(
+        f"/api/solicitacoes/{sid_div}/whatsapp-envio",
+        json={"operador": "operador"},
+        headers=_headers(OPERADOR),
+    )
+    assert resp_div.status_code == 422
+
+
+def test_whatsapp_envio_move_para_aguardando_confirmacao_e_libera_resposta(cliente):
+    cliente, caminho = cliente
+    sid, _ = _inserir_solicitacao(
+        caminho, prontuario="90000303", status="RECEBIDA", divergencia=True, aceite=False
+    )
+    slot = _criar_slot(cliente)
+
+    with _conexao(caminho) as conn:
+        divergencia_id = conn.execute(
+            "SELECT id FROM divergencias WHERE solicitacao_id=?", (sid,)
+        ).fetchone()["id"]
+
+    validacao = cliente.post(
+        f"/api/solicitacoes/{sid}/validacao",
+        json={"justificativas": {str(divergencia_id): "Cadastro conferido"}},
+        headers=_headers(OPERADOR),
+    )
+    assert validacao.status_code == 200
+    assert validacao.json()["status"] == "AGUARDANDO_CONTATO"
+
+    envio = cliente.post(
+        f"/api/solicitacoes/{sid}/whatsapp-envio",
+        json={
+            "operador": "operador",
+            "observacao": "Mensagem enviada para 81999990000",
+        },
+        headers=_headers(OPERADOR),
+    )
+    assert envio.status_code == 201, envio.text
+    dados_envio = envio.json()
+    assert dados_envio["canal"] == "WHATSAPP"
+    assert dados_envio["resultado"] == "MENSAGEM_ENVIADA"
+    assert dados_envio["status"] == "AGUARDANDO_CONFIRMACAO"
+    assert _status_solicitacao(caminho, sid) == "AGUARDANDO_CONFIRMACAO"
+
+    # Envio da mensagem não substitui o aceite do paciente (RN-07).
+    agendamento_sem_aceite = _agendar(cliente, sid, slot["id"])
+    assert agendamento_sem_aceite.status_code == 422
+
+    # Auditoria registra envio sem expor observação/telefone.
+    with _conexao(caminho) as conn:
+        linha = conn.execute(
+            "SELECT acao, dados_novos FROM audit_logs WHERE acao='ENVIAR_MENSAGEM_WHATSAPP' AND recurso=?",
+            (f"solicitacao:{sid}",),
+        ).fetchone()
+    assert linha is not None
+    assert "81999990000" not in linha["dados_novos"]
+
+    # Após resposta positiva do paciente no WhatsApp, o agendamento é liberado.
+    aceite = cliente.post(
+        f"/api/solicitacoes/{sid}/contatos",
+        json={
+            "canal": "WHATSAPP",
+            "resultado": "ACEITE",
+            "observacao": "Paciente confirmou via WhatsApp",
+            "operador": "operador",
+        },
+        headers=_headers(OPERADOR),
+    )
+    assert aceite.status_code == 201
+    assert _agendar(cliente, sid, slot["id"]).status_code == 201
+
+
+def test_whatsapp_envio_bloqueia_coordenacao(cliente):
+    cliente, caminho = cliente
+    sid, _ = _inserir_solicitacao(
+        caminho, prontuario="90000304", status="AGUARDANDO_CONTATO", aceite=False
+    )
+    resposta = cliente.post(
+        f"/api/solicitacoes/{sid}/whatsapp-envio",
+        json={"operador": "coordenacao"},
+        headers=_headers(COORDENACAO),
+    )
+    assert resposta.status_code == 403
+
+
+def test_whatsapp_envio_expira_para_nao_confirmado_apos_24h(cliente):
+    cliente, caminho = cliente
+    sid, _ = _inserir_solicitacao(
+        caminho, prontuario="90000305", status="AGUARDANDO_CONTATO", aceite=False
+    )
+    envio = cliente.post(
+        f"/api/solicitacoes/{sid}/whatsapp-envio",
+        json={"operador": "operador"},
+        headers=_headers(OPERADOR),
+    )
+    assert envio.status_code == 201
+
+    antigo = (datetime.now(timezone.utc) - timedelta(hours=25)).replace(tzinfo=None).isoformat(sep=" ")
+    with _conexao(caminho) as conn:
+        conn.execute(
+            "UPDATE audit_logs SET created_at=? WHERE acao='ENVIAR_MENSAGEM_WHATSAPP' AND recurso=?",
+            (antigo, f"solicitacao:{sid}"),
+        )
+        conn.commit()
+
+    fila = cliente.get("/api/agendamentos/fila", headers=_headers(OPERADOR))
+    assert fila.status_code == 200
+    assert _status_solicitacao(caminho, sid) == "NAO_CONFIRMADO"

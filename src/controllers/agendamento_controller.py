@@ -38,6 +38,7 @@ from ..providers.implementations.slot_provider import (
 
 STATUS_SLOT = {"DISPONIVEL", "LOTADO", "ENCERRADO"}
 RESULTADOS_CONTATO = {"ACEITE", "RECUSA", "SEM_RESPOSTA"}
+RESULTADO_MENSAGEM_ENVIADA = "MENSAGEM_ENVIADA"
 STATUS_RECEBIDA = "RECEBIDA"
 STATUS_PENDENTE_CORRECAO = "PENDENTE_CORRECAO"
 STATUS_AGUARDANDO_CONTATO = "AGUARDANDO_CONTATO"
@@ -46,6 +47,13 @@ STATUS_AGUARDANDO_REAGENDAMENTO = "AGUARDANDO_REAGENDAMENTO"
 STATUS_AGENDADA = "AGENDADA"
 STATUS_CANCELADA = "CANCELADA"
 STATUS_NAO_CONFIRMADO = "NAO_CONFIRMADO"
+# Estados já corrigidos e validados que permitem envio de mensagem via WhatsApp.
+STATUS_PERMITIDOS_WHATSAPP = {
+    STATUS_AGUARDANDO_CONTATO,
+    STATUS_AGUARDANDO_CONFIRMACAO,
+    STATUS_AGUARDANDO_REAGENDAMENTO,
+    STATUS_NAO_CONFIRMADO,
+}
 # Estados que permitem criar ou remarcar uma proposta/agendamento.
 STATUS_AGENDAVEIS = {
     STATUS_AGUARDANDO_CONTATO,
@@ -604,6 +612,77 @@ async def validar_divergencias(
         "status": solicitacao.status,
         "divergenciasTratadas": len(divergencias),
     }
+
+
+async def registrar_envio_whatsapp(
+    db: AsyncSession,
+    *,
+    solicitacao_id: str,
+    operador: str,
+    observacao: Optional[str],
+    ip: Optional[str],
+) -> Dict[str, Any]:
+    """Registra o envio de mensagem via WhatsApp (wa.me) após validação da solicitação.
+
+    Só é permitido quando não há divergências pendentes (RN-04) e a solicitação já foi
+    corrigida e validada. Reaproveita o status AGUARDANDO_CONFIRMACAO até o retorno
+    do paciente e registra auditoria NEGOCIO_CLINICO sem expor telefone ou texto livre.
+    """
+    solicitacao = await _buscar_solicitacao(db, solicitacao_id)
+    if await _divergencias_ativas(db, solicitacao.id):
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Existem divergências pendentes; corrija e valide a solicitação antes de enviar a mensagem no WhatsApp.",
+        )
+    if solicitacao.status not in STATUS_PERMITIDOS_WHATSAPP:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "A solicitação precisa estar corrigida e validada antes de enviar a mensagem no WhatsApp.",
+        )
+
+    status_anterior = solicitacao.status
+    contato = ContatoPaciente(
+        id=str(uuid.uuid4()),
+        solicitacao_id=solicitacao_id,
+        canal="WHATSAPP",
+        resultado=RESULTADO_MENSAGEM_ENVIADA,
+        observacao=observacao or "Mensagem montada aberta no WhatsApp (wa.me).",
+        operador=operador,
+        realizado_em=_agora(),
+    )
+    solicitacao.status = STATUS_AGUARDANDO_CONFIRMACAO
+    solicitacao.atualizado_em = _agora()
+    db.add(contato)
+    await db.flush()
+
+    resposta = {
+        "id": contato.id,
+        "solicitacaoId": solicitacao_id,
+        "canal": contato.canal,
+        "resultado": contato.resultado,
+        "observacao": contato.observacao,
+        "operador": contato.operador,
+        "realizadoEm": para_iso(contato.realizado_em),
+        "status": solicitacao.status,
+    }
+    # Telefone e texto livre não entram na auditoria (LGPD).
+    await _auditar(
+        db,
+        usuario=operador,
+        categoria="NEGOCIO_CLINICO",
+        acao="ENVIAR_MENSAGEM_WHATSAPP",
+        recurso=f"solicitacao:{solicitacao_id}",
+        anteriores={"status": status_anterior},
+        novos={
+            "status": solicitacao.status,
+            "contatoId": contato.id,
+            "canal": contato.canal,
+            "resultado": contato.resultado,
+            "operador": contato.operador,
+        },
+        ip=ip,
+    )
+    return resposta
 
 
 async def registrar_contato(
