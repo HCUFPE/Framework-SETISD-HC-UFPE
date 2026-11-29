@@ -759,6 +759,124 @@ def test_ihq_sem_hp_na_solicitacao_permite_origem_manual(client):
     assert resposta.json()["solicitacao"]["ihqCasoNumero"] == caso_existente["numeroInterno"]
 
 
+def test_cancelamento_de_ihq_mantem_hp_ativo_valida_regras_e_audita(client):
+    recepcao = token(client, "recepcionista")
+    coordenacao = token(client, "recepcao-coordenacao")
+    origem = receber(client)
+    vinculo = client.post(
+        "/api/ap/recebimentos/ihq",
+        headers=recepcao,
+        json={
+            "solicitacaoId": "7712356:IHQ",
+            "casoOrigemNumero": origem["numeroInterno"],
+            "divergenciaConfirmada": True,
+        },
+    )
+    assert vinculo.status_code == 201, vinculo.text
+    codigo_ihq = vinculo.json()["ihq"]["codigoInternoIhq"]
+
+    sem_token = client.post(
+        "/api/ap/ihqs/cancelamento",
+        json={"codigoInternoIhq": codigo_ihq, "motivo": "Teste sem login"},
+    )
+    assert sem_token.status_code == 401
+
+    sem_permissao = client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=recepcao,
+        json={"codigoInternoIhq": codigo_ihq, "motivo": "Sem permissão"},
+    )
+    assert sem_permissao.status_code == 403
+
+    sem_motivo = client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=coordenacao,
+        json={"codigoInternoIhq": codigo_ihq, "motivo": "   "},
+    )
+    assert sem_motivo.status_code == 400
+
+    inexistente = client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=coordenacao,
+        json={"codigoInternoIhq": "IH-9999/26", "motivo": "Não existe"},
+    )
+    assert inexistente.status_code == 404
+
+    cancelada = client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=coordenacao,
+        json={"codigoInternoIhq": codigo_ihq, "motivo": "Solicitação de IHQ duplicada no AGHU"},
+    )
+    assert cancelada.status_code == 200, cancelada.text
+    caso_atualizado = cancelada.json()
+    assert caso_atualizado["numeroInterno"] == origem["numeroInterno"]
+    assert caso_atualizado["status"] == "RECEBIDO"
+
+    ihq_atualizada = next(item for item in caso_atualizado["ihqs"] if item["codigoInternoIhq"] == codigo_ihq)
+    assert ihq_atualizada["status"] == "CANCELADA"
+    assert ihq_atualizada["cancelamento"]["motivo"] == "Solicitação de IHQ duplicada no AGHU"
+    assert ihq_atualizada["cancelamento"]["canceladoPor"]["login"] == "recepcao-coordenacao"
+    assert ihq_atualizada["cancelamento"]["canceladoEm"]
+
+    derivado = next(item for item in caso_atualizado["examesDerivados"] if item["codigoInterno"] == codigo_ihq)
+    assert derivado["status"] == "CANCELADA"
+
+    evento_historico = next(item for item in caso_atualizado["historico"] if item["evento"] == "IHQ_CANCELADA")
+    assert codigo_ihq in evento_historico["titulo"]
+    assert evento_historico["descricao"] == "Solicitação de IHQ duplicada no AGHU"
+
+    duplicada = client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=coordenacao,
+        json={"codigoInternoIhq": codigo_ihq, "motivo": "Segunda tentativa"},
+    )
+    assert duplicada.status_code == 409
+
+    logs = client.get("/api/ap/auditoria", headers=coordenacao).json()
+    log = next(item for item in logs if item["acao"] == "EXAME_IHQ_CANCELADO")
+    assert log["categoria"] == "NEGOCIO_CLINICO"
+    assert log["recurso"] == f"exame_ihq:{codigo_ihq}"
+    assert log["usuario"]["login"] == "recepcao-coordenacao"
+    assert log["dadosAnteriores"]["status"] == "SOLICITADA"
+    assert log["dadosNovos"]["status"] == "CANCELADA"
+    assert log["dadosNovos"]["motivo"] == "Solicitação de IHQ duplicada no AGHU"
+    assert log["ipOrigem"] == "testclient"
+
+
+def test_cancelamento_de_ihq_reverte_persistencia_e_historico_quando_auditoria_falha(client, monkeypatch):
+    recepcao = token(client, "recepcionista")
+    coordenacao = token(client, "recepcao-coordenacao")
+    origem = receber(client)
+    vinculo = client.post(
+        "/api/ap/recebimentos/ihq",
+        headers=recepcao,
+        json={
+            "solicitacaoId": "7712356:IHQ",
+            "casoOrigemNumero": origem["numeroInterno"],
+            "divergenciaConfirmada": True,
+        },
+    )
+    assert vinculo.status_code == 201, vinculo.text
+    codigo_ihq = vinculo.json()["ihq"]["codigoInternoIhq"]
+
+    async def falhar_auditoria(**_kwargs):
+        raise RuntimeError("Falha simulada de auditoria na IHQ")
+
+    monkeypatch.setattr("src.controllers.reception_controller.registrar_auditoria", falhar_auditoria)
+    with pytest.raises(RuntimeError, match="Falha simulada de auditoria na IHQ"):
+        client.post(
+            "/api/ap/ihqs/cancelamento",
+            headers=coordenacao,
+            json={"codigoInternoIhq": codigo_ihq, "motivo": "Motivo que deve sofrer rollback"},
+        )
+
+    detalhe = client.get(f"/api/ap/casos/{origem['numeroInterno']}", headers=coordenacao).json()
+    ihq = next(item for item in detalhe["ihqs"] if item["codigoInternoIhq"] == codigo_ihq)
+    assert ihq["status"] == "SOLICITADA"
+    assert "cancelamento" not in ihq
+    assert all(evento["evento"] != "IHQ_CANCELADA" for evento in detalhe["historico"])
+
+
 def test_mensagens_erro_vinculo_ihq_preservam_acentuacao_utf8(client):
     headers = token(client, "recepcionista")
 

@@ -137,7 +137,7 @@
                     <li v-for="derivado in caso.examesDerivados" :key="derivado.codigoInterno" class="flex flex-wrap items-center justify-between gap-3 p-3">
                       <div>
                         <p class="font-bold text-gray-900">{{ derivado.codigoInterno }} · {{ TIPOS_EXAME[derivado.tipo].nome }}</p>
-                        <p class="text-sm text-gray-600">{{ derivado.status }} · {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}</p>
+                        <p class="text-sm text-gray-600">{{ rotuloStatusDerivado(derivado) }} · {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}</p>
                       </div>
                       <router-link
                         v-if="derivado.navegavel && derivado.numeroInterno"
@@ -226,8 +226,18 @@
             <div v-else class="grid gap-4 md:grid-cols-2">
               <article v-for="ihq in caso.ihqs" :key="ihq.codigoInternoIhq" class="rounded-lg border border-gray-200 p-4">
                 <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="text-lg font-extrabold text-gray-900">{{ ihq.codigoInternoIhq }}</h3>
-                  <Badge :variant="STATUS_EXAME_IHQ[ihq.status].variante" size="sm">{{ STATUS_EXAME_IHQ[ihq.status].rotulo }}</Badge>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-lg font-extrabold text-gray-900">{{ ihq.codigoInternoIhq }}</h3>
+                    <Badge :variant="STATUS_EXAME_IHQ[ihq.status].variante" size="sm">{{ STATUS_EXAME_IHQ[ihq.status].rotulo }}</Badge>
+                  </div>
+                  <Button
+                    v-if="podeCancelarIhq(ihq)"
+                    variant="secondary"
+                    size="sm"
+                    @click="abrirCancelamentoIhq(ihq)"
+                  >
+                    <XCircleIcon class="h-4 w-4 mr-1.5" aria-hidden="true" /> Cancelar IHQ
+                  </Button>
                 </header>
                 <dl class="grid gap-3 sm:grid-cols-2 text-sm">
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Solicitação AGHU</dt><dd>{{ ihq.solicitacaoAghuCodigo }}</dd></div>
@@ -238,6 +248,13 @@
                   <div v-if="ihq.resultadoTecnico" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Resultado técnico</dt><dd>{{ ihq.resultadoTecnico }}</dd></div>
                   <div v-if="ihq.observacao" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Observação</dt><dd>{{ ihq.observacao }}</dd></div>
                 </dl>
+                <div v-if="ihq.status === 'CANCELADA' && ihq.cancelamento" class="mt-3 rounded-md border border-gray-300 bg-gray-50 p-3">
+                  <p class="text-xs font-bold uppercase text-gray-600">Cancelamento da IHQ</p>
+                  <p class="mt-1 text-sm text-gray-800">{{ ihq.cancelamento.motivo }}</p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ ihq.cancelamento.canceladoPor.nome }} · {{ formatarDataHora(ihq.cancelamento.canceladoEm) }}
+                  </p>
+                </div>
               </article>
             </div>
           </template>
@@ -311,6 +328,48 @@
       </Card>
 
       <CancelarCasoModal :show="cancelamentoAberto" :caso="caso" @close="cancelamentoAberto = false" @cancelado="cancelamentoAberto = false" />
+      <Modal :show="!!ihqParaCancelar" size="md" :close-on-backdrop="false" @close="fecharCancelamentoIhq">
+        <template #header>Cancelar IHQ {{ ihqParaCancelar?.codigoInternoIhq }}</template>
+
+        <form v-if="passoCancelamentoIhq === 1" id="form-cancelamento-ihq" novalidate class="space-y-3" @submit.prevent="continuarCancelamentoIhq">
+          <p class="text-sm text-gray-600">
+            O cancelamento encerra apenas a IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong>, mantendo o caso
+            <strong>{{ caso.numeroInterno }}</strong> ativo. O registro continua disponível para consulta e auditoria.
+          </p>
+          <div class="form-group mb-0">
+            <label for="cancelamento-ihq-motivo" class="form-label">Motivo do cancelamento <span class="text-paper-danger">*</span></label>
+            <textarea
+              id="cancelamento-ihq-motivo"
+              v-model="motivoCancelamentoIhq"
+              rows="3"
+              class="form-control"
+              :aria-invalid="erroCancelamentoIhq ? 'true' : undefined"
+              placeholder="Ex.: solicitação de IHQ duplicada no AGHU"
+              @input="erroCancelamentoIhq = ''"
+            ></textarea>
+            <p v-if="erroCancelamentoIhq" class="mt-1 text-sm text-paper-danger-strong">{{ erroCancelamentoIhq }}</p>
+          </div>
+        </form>
+
+        <div v-else class="space-y-3">
+          <Alert variant="danger" title="Confirme o cancelamento da IHQ">
+            O exame IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong> passará a "Cancelada", preservando o caso
+            <strong>{{ caso.numeroInterno }}</strong> ativo.
+          </Alert>
+          <p class="text-sm"><span class="font-bold">Motivo:</span> {{ motivoCancelamentoIhq.trim() }}</p>
+        </div>
+
+        <template #footer>
+          <template v-if="passoCancelamentoIhq === 1">
+            <Button variant="secondary" @click="fecharCancelamentoIhq">Voltar</Button>
+            <Button type="submit" form="form-cancelamento-ihq" variant="danger">Continuar</Button>
+          </template>
+          <template v-else>
+            <Button variant="secondary" :disabled="salvandoCancelamentoIhq" @click="passoCancelamentoIhq = 1">Revisar motivo</Button>
+            <Button variant="danger" :loading="salvandoCancelamentoIhq" @click="confirmarCancelamentoIhq">Confirmar cancelamento</Button>
+          </template>
+        </template>
+      </Modal>
       <PrintPreview
         :show="previaImpressaoAberta"
         :caso="caso"
@@ -338,6 +397,7 @@ import Badge from '../../components/Badge.vue';
 import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
+import Modal from '../../components/Modal.vue';
 import Tabs, { type TabItem } from '../../components/Tabs.vue';
 import DadosSolicitacao from '../../components/ap/DadosSolicitacao.vue';
 import NaoConformidadeModal from '../../components/ap/NaoConformidadeModal.vue';
@@ -354,6 +414,7 @@ import {
   RESULTADOS_CONFERENCIA,
   SITUACOES_DEVOLUCAO,
   STATUS_BLOQUEADOS,
+  STATUS_CASO,
   STATUS_EXAME_IHQ,
   STATUS_NAO_CONFORMIDADE,
   TIPOS_EXAME,
@@ -364,9 +425,10 @@ import {
 import { resumoMaterial, rotuloQuantidadeAmostras } from '../../helpers/aghu';
 import { formatarDataHora, horasDesde, tempoDecorrido } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
+import { mensagemDeErro } from '../../services/ap';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
-import type { EtapaCodigo, ItemMaterial, TipoImpressao, TipoItemMaterial } from '../../types/ap';
+import type { EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -381,8 +443,63 @@ const aba = ref('resumo');
 const itemDestacado = ref<string | undefined>();
 const ncAberta = ref(false);
 const cancelamentoAberto = ref(false);
+const ihqParaCancelar = ref<ExameIhq | null>(null);
+const passoCancelamentoIhq = ref<1 | 2>(1);
+const motivoCancelamentoIhq = ref('');
+const erroCancelamentoIhq = ref('');
+const salvandoCancelamentoIhq = ref(false);
 const previaImpressaoAberta = ref(false);
 const tipoImpressao = ref<TipoImpressao>('ETIQUETAS');
+
+const STATUS_IHQ_BLOQUEADOS_CANCELAMENTO: StatusExameIhq[] = ['CANCELADA', 'RESULTADO_REGISTRADO', 'RETORNADA_MICROSCOPIA'];
+
+const podeCancelarIhq = (ihq: ExameIhq) =>
+  authStore.hasPermission('casos:cancelar') && !STATUS_IHQ_BLOQUEADOS_CANCELAMENTO.includes(ihq.status);
+
+const abrirCancelamentoIhq = (ihq: ExameIhq) => {
+  ihqParaCancelar.value = ihq;
+  passoCancelamentoIhq.value = 1;
+  motivoCancelamentoIhq.value = '';
+  erroCancelamentoIhq.value = '';
+};
+
+const fecharCancelamentoIhq = () => {
+  if (salvandoCancelamentoIhq.value) return;
+  ihqParaCancelar.value = null;
+  passoCancelamentoIhq.value = 1;
+  motivoCancelamentoIhq.value = '';
+  erroCancelamentoIhq.value = '';
+};
+
+const continuarCancelamentoIhq = () => {
+  if (!motivoCancelamentoIhq.value.trim()) {
+    erroCancelamentoIhq.value = 'Informe o motivo do cancelamento.';
+    return;
+  }
+  passoCancelamentoIhq.value = 2;
+};
+
+const confirmarCancelamentoIhq = async () => {
+  if (!ihqParaCancelar.value) return;
+  const codigo = ihqParaCancelar.value.codigoInternoIhq;
+  salvandoCancelamentoIhq.value = true;
+  try {
+    await casosStore.cancelarIhq(codigo, motivoCancelamentoIhq.value);
+    toast.success(`IHQ ${codigo} cancelada.`);
+    ihqParaCancelar.value = null;
+  } catch (e) {
+    toast.error(mensagemDeErro(e, 'Não foi possível cancelar a IHQ.'));
+  } finally {
+    salvandoCancelamentoIhq.value = false;
+  }
+};
+
+const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
+  if (derivado.tipo === 'IHQ') {
+    return STATUS_EXAME_IHQ[derivado.status as StatusExameIhq]?.rotulo ?? derivado.status;
+  }
+  return STATUS_CASO[derivado.status as StatusCaso]?.rotulo ?? derivado.status;
+};
 
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {
   tipoImpressao.value = tipo;

@@ -287,6 +287,33 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         ))
         await self.session.flush()
 
+    async def buscar_ihq(self, codigo_interno: str) -> dict[str, Any] | None:
+        """Busca exame de IHQ pelo código interno sem diferenciar caixa."""
+        registro = await self.session.get(ApExameIhq, codigo_interno.strip().upper())
+        if registro is None:
+            return None
+        payload = _load(registro.payload)
+        payload["codigoInternoIhq"] = registro.codigo_interno
+        return {
+            **payload,
+            "casoNumero": registro.caso_numero,
+            "solicitacaoId": registro.solicitacao_id,
+        }
+
+    async def atualizar_ihq(self, codigo_interno: str, exame: dict[str, Any]) -> None:
+        """Atualiza o JSON payload de ApExameIhq preservando o registro."""
+        registro = await self.session.get(ApExameIhq, codigo_interno.strip().upper())
+        if registro is None:
+            return
+        payload = {
+            key: value
+            for key, value in exame.items()
+            if key not in {"casoNumero", "solicitacaoId"}
+        }
+        payload["codigoInternoIhq"] = registro.codigo_interno
+        registro.payload = _dump(payload)
+        await self.session.flush()
+
     async def adicionar_materiais(self, caso_numero: str, materiais: list[dict[str, Any]]) -> None:
         """Persiste árvore dos itens da Recepção sem criar registros de etapas futuras."""
 

@@ -20,6 +20,7 @@ from ..schemas.reception import (
     AtualizarSituacaoDevolucaoInput,
     CancelarCasoInput,
     CancelarExameSolicitacaoInput,
+    CancelarIhqInput,
     ConfirmarEntradaInput,
     RegistrarNaoConformidadeInput,
     VincularIhqInput,
@@ -202,6 +203,23 @@ async def cancelar_caso(
     try:
         return await _controller(provider, session).cancelar_caso(
             entrada.numero_interno, entrada.motivo, usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(session, erro)
+
+
+@router.post("/ihqs/cancelamento")
+async def cancelar_ihq(
+    entrada: CancelarIhqInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.CASOS_CANCELAR)),
+    provider: ReceptionProviderInterface = Depends(get_reception_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> dict[str, Any]:
+    """Cancela um exame de IHQ recebido sem alterar o caso de origem."""
+    try:
+        return await _controller(provider, session).cancelar_ihq(
+            entrada.codigo_interno_ihq, entrada.motivo, usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
         await _conflito_integridade(session, erro)

@@ -54,6 +54,11 @@ class CancelarCasoInput(PayloadRecepcao):
     motivo: str
 
 
+class CancelarIhqInput(PayloadRecepcao):
+    codigo_interno_ihq: str = Field(min_length=1)
+    motivo: str
+
+
 class CancelarExameSolicitacaoInput(PayloadRecepcao):
     solicitacao_id: str = Field(min_length=1)
     motivo: str

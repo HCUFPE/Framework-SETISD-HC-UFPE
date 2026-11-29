@@ -44,6 +44,7 @@ TIPOS_NAO_CONFORMIDADE = {
     "OUTROS": "Outros",
 }
 STATUS_INELEGIVEIS_IHQ = {"DEVOLVIDO", "CANCELADO"}
+STATUS_IHQ_BLOQUEADOS_CANCELAMENTO = {"CANCELADA", "RESULTADO_REGISTRADO", "RETORNADA_MICROSCOPIA"}
 TIPOS_CASO_ORIGEM = {"HP", "CG", "CCV", "CO"}
 STATUS_CASO_BLOQUEADOS = {
     "DEVOLVIDO": "Devolvido",
@@ -804,6 +805,65 @@ class ReceptionController:
             {"status": status_anterior}, {"status": "CANCELADO", "motivo": motivo_limpo},
         )
         return await self.provider.buscar_caso(numero) or caso
+
+    async def cancelar_ihq(
+        self, codigo_interno_ihq: str, motivo: str, usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Cancela um exame de IHQ já recebido sem alterar o caso de origem."""
+        motivo_limpo = motivo.strip()
+        if not motivo_limpo:
+            raise HTTPException(status_code=400, detail="Informe o motivo do cancelamento.")
+
+        codigo = normalizar_codigo(codigo_interno_ihq)
+        ihq = await self.provider.buscar_ihq(codigo)
+        if ihq is None:
+            raise HTTPException(status_code=404, detail=f"Exame IHQ {codigo} não encontrado.")
+
+        status_anterior = ihq.get("status", "SOLICITADA")
+        if status_anterior in STATUS_IHQ_BLOQUEADOS_CANCELAMENTO:
+            raise HTTPException(
+                status_code=409,
+                detail=f"O exame IHQ {codigo} não pode ser cancelado no status atual ({status_anterior}).",
+            )
+
+        caso_numero = ihq["casoNumero"]
+        responsavel = responsavel_autenticado(usuario)
+        agora = agora_iso()
+        cancelamento = {
+            "motivo": motivo_limpo,
+            "canceladoPor": responsavel,
+            "canceladoEm": agora,
+        }
+        atualizado = {
+            **ihq,
+            "status": "CANCELADA",
+            "cancelamento": cancelamento,
+        }
+        await self.provider.atualizar_ihq(codigo, atualizado)
+        await self.provider.adicionar_historico(
+            caso_numero,
+            _evento_historico(
+                responsavel,
+                "IHQ_CANCELADA",
+                f"IHQ {codigo} cancelada",
+                motivo_limpo,
+                setor="Chefia/Administração",
+                ocorrido_em=agora,
+            ),
+        )
+        await _auditar(
+            self.session,
+            usuario,
+            ip,
+            "EXAME_IHQ_CANCELADO",
+            f"exame_ihq:{codigo}",
+            {"codigoInternoIhq": codigo, "casoOrigem": caso_numero, "status": status_anterior},
+            {"codigoInternoIhq": codigo, "casoOrigem": caso_numero, "status": "CANCELADA", "motivo": motivo_limpo},
+        )
+        caso = await self.provider.buscar_caso(caso_numero)
+        if caso is None:
+            raise HTTPException(status_code=404, detail=f"Caso {caso_numero} não encontrado.")
+        return caso
 
     async def acionar_plantao(
         self, numero: str, usuario: dict[str, Any], ip: str | None

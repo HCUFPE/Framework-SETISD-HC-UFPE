@@ -60,6 +60,14 @@ class ReceptionProviderInterface(ABC):
         """Persiste o vínculo de IHQ recebido para o caso de origem."""
 
     @abstractmethod
+    async def buscar_ihq(self, codigo_interno: str) -> dict[str, Any] | None:
+        """Busca exame de IHQ pelo código interno normalizado."""
+
+    @abstractmethod
+    async def atualizar_ihq(self, codigo_interno: str, exame: dict[str, Any]) -> None:
+        """Atualiza o payload persistido de um exame de IHQ sem exclusão física."""
+
+    @abstractmethod
     async def adicionar_historico(self, caso_numero: str, evento: dict[str, Any]) -> dict[str, Any]:
         """Acrescenta evento imutável ao histórico e retorna seu identificador."""
 

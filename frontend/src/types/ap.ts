@@ -104,7 +104,8 @@ export type StatusExameIhq =
   | 'AGUARDANDO_EXTERNO'
   | 'RESULTADO_RECEBIDO'
   | 'RESULTADO_REGISTRADO'
-  | 'RETORNADA_MICROSCOPIA';
+  | 'RETORNADA_MICROSCOPIA'
+  | 'CANCELADA';
 
 /** Categorias da trilha de auditoria (`audit_logs`). */
 export type CategoriaAuditoria = 'SEGURANCA' | 'NEGOCIO_CLINICO' | 'CONFIGURACAO';
@@ -281,6 +282,7 @@ export interface ExameIhq {
   laboratorioExterno?: string;
   resultadoTecnico?: string;
   observacao?: string;
+  cancelamento?: Cancelamento;
 }
 
 /** Não conformidade (`nao_conformidade`). */

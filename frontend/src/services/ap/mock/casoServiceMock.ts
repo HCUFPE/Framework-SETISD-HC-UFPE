@@ -293,6 +293,31 @@ export const casoServiceMock: CasoService = {
     return montarCaso(caso);
   },
 
+  async cancelarIhq(codigoInternoIhq: string, motivo: string, usuario: Responsavel): Promise<CasoAp> {
+    await latencia();
+    const motivoLimpo = motivo.trim();
+    if (!motivoLimpo) throw new ServiceError(400, 'Informe o motivo do cancelamento.');
+    const codigo = normalizarCodigo(codigoInternoIhq);
+    const caso = db.casos.find((c) => c.ihqs.some((item) => normalizarCodigo(item.codigoInternoIhq) === codigo));
+    const ihq = caso?.ihqs.find((item) => normalizarCodigo(item.codigoInternoIhq) === codigo);
+    if (!caso || !ihq) throw new ServiceError(404, `Exame IHQ ${codigo} não encontrado.`);
+    if (['CANCELADA', 'RESULTADO_REGISTRADO', 'RETORNADA_MICROSCOPIA'].includes(ihq.status)) {
+      throw new ServiceError(409, `O exame IHQ ${codigo} não pode ser cancelado no status atual.`);
+    }
+    const statusAnterior = ihq.status;
+    ihq.status = 'CANCELADA';
+    ihq.cancelamento = { motivo: motivoLimpo, canceladoPor: usuario, canceladoEm: agoraIso() };
+    registrarHistorico(caso, usuario, 'Chefia/Administração', 'IHQ_CANCELADA', `IHQ ${codigo} cancelada`, motivoLimpo);
+    registrarAuditoria(
+      usuario,
+      'EXAME_IHQ_CANCELADO',
+      `exame_ihq:${codigo}`,
+      { codigoInternoIhq: codigo, casoOrigem: caso.numeroInterno, status: statusAnterior },
+      { codigoInternoIhq: codigo, casoOrigem: caso.numeroInterno, status: 'CANCELADA', motivo: motivoLimpo },
+    );
+    return montarCaso(caso);
+  },
+
   async registrarAcionamentoPlantao(numeroInterno: string, usuario: Responsavel): Promise<CasoAp> {
     await latencia(150);
     const caso = exigirCaso(numeroInterno);

@@ -309,6 +309,7 @@ export const STATUS_EXAME_IHQ: Record<StatusExameIhq, { rotulo: string; variante
   RESULTADO_RECEBIDO: { rotulo: 'Resultado recebido', variante: 'primary' },
   RESULTADO_REGISTRADO: { rotulo: 'Resultado registrado', variante: 'success' },
   RETORNADA_MICROSCOPIA: { rotulo: 'Retornada à microscopia', variante: 'success' },
+  CANCELADA: { rotulo: 'Cancelada', variante: 'default' },
 };
 
 /** Rótulos dos tipos de item material (singular e plural). */

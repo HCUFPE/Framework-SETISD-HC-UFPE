@@ -67,6 +67,7 @@ export interface CasoService {
   confirmarEntrada(input: ConfirmarEntradaInput, usuario: Responsavel): Promise<CasoAp>;
   vincularIhq(input: VincularIhqInput, usuario: Responsavel): Promise<{ caso: CasoAp; ihq: ExameIhq; solicitacao: SolicitacaoAghu }>;
   cancelar(numeroInterno: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
+  cancelarIhq(codigoInternoIhq: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
   registrarAcionamentoPlantao(numeroInterno: string, usuario: Responsavel): Promise<CasoAp>;
   /**
    * Busca casos cadastrados por número interno, código da solicitação AGHU, prontuário ou nome do paciente
