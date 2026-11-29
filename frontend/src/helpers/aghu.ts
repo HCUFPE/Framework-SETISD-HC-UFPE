@@ -88,7 +88,7 @@ export function rotuloNumerosAmostras(amostras: Pick<AmostraAghu, 'numeroAmostra
 
 /**
  * Decompõe leitura de etiqueta em `{ codigoSolicitacao, numeroAmostra }`.
- * Aceita `<solicitação>:<tipo>`, `<solicitação>-<amostra>` ou 10 dígitos contínuos (`7 + 3`).
+ * Aceita `<solicitação>:<tipo>`, `<solicitação>-<amostra>` ou 9/10 dígitos contínuos (`6/7 + 3`).
  */
 export function extrairCodigoEamostra(codigoBruto: string): { codigoSolicitacao: string; numeroAmostra: string | null } {
   const leitura = codigoBruto.trim().toUpperCase();
@@ -102,8 +102,12 @@ export function extrairCodigoEamostra(codigoBruto: string): { codigoSolicitacao:
       return { codigoSolicitacao: leitura.slice(0, idx), numeroAmostra: sufixo };
     }
   }
-  if (/^\d{10}$/.test(leitura)) {
-    return { codigoSolicitacao: leitura.slice(0, 7), numeroAmostra: leitura.slice(7) };
+  if (/^\d{9,10}$/.test(leitura)) {
+    const prefixo = leitura.slice(0, -3);
+    return {
+      codigoSolicitacao: prefixo.replace(/^0+/, '') || prefixo,
+      numeroAmostra: leitura.slice(-3),
+    };
   }
   return { codigoSolicitacao: leitura, numeroAmostra: null };
 }

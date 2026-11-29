@@ -75,7 +75,7 @@ def _extrair_codigo_e_amostra(codigo: str) -> tuple[str, str | None]:
     Formatos aceitos, nesta ordem de precedência:
     1. ``<solicitação>:<tipo>``  → amostra = None
     2. ``<solicitação>-<amostra>``  (sufixo numérico)
-    3. Código contínuo de exatamente 10 dígitos → primeiros 7 = solicitação, últimos 3 = amostra
+    3. Código contínuo de 9 ou 10 dígitos → prefixo sem zeros à esquerda = solicitação, últimos 3 = amostra
     4. Qualquer outro valor → amostra = None
     """
     leitura = normalizar_codigo(codigo)
@@ -84,8 +84,9 @@ def _extrair_codigo_e_amostra(codigo: str) -> tuple[str, str | None]:
     partes = leitura.rsplit("-", 1)
     if len(partes) == 2 and partes[1].isdigit():
         return partes[0], partes[1]
-    if leitura.isdigit() and len(leitura) == 10:
-        return leitura[:7], leitura[7:]
+    if leitura.isdigit() and len(leitura) in (9, 10):
+        prefixo = leitura[:-3]
+        return prefixo.lstrip("0") or prefixo, leitura[-3:]
     return leitura, None
 
 
@@ -315,8 +316,15 @@ class ReceptionController:
     async def ler_solicitacao(self, codigo: str) -> dict[str, Any]:
         """Classifica a solicitação inteira a partir do código, amostra ou chave de grupo."""
         self._exigir_fonte_disponivel()
-        codigo_solicitacao, numero_amostra = _extrair_codigo_e_amostra(codigo)
+        leitura = normalizar_codigo(codigo)
+        codigo_solicitacao, numero_amostra = _extrair_codigo_e_amostra(leitura)
         exames = await self.provider.listar_exames_da_solicitacao(codigo_solicitacao)
+        if not exames and leitura.isdigit() and len(leitura) == 10 and leitura.startswith("0"):
+            prefixo_bruto = leitura[:7]
+            if prefixo_bruto != codigo_solicitacao:
+                exames = await self.provider.listar_exames_da_solicitacao(prefixo_bruto)
+                if exames:
+                    codigo_solicitacao = prefixo_bruto
         if not exames:
             return {"tipo": "NAO_ENCONTRADA"}
 

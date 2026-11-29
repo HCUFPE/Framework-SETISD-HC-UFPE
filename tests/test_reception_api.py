@@ -968,6 +968,63 @@ def test_leitura_codigo_puro_e_hifen_continuam_funcionando(client):
     assert "amostraBipada" not in chave
 
 
+def test_leitura_solicitacao_6_digitos_nos_formatos_suportados(client):
+    """Solicitação de 6 dígitos funciona em código puro, 9 dígitos, 10 com zero à esquerda e com hífen."""
+    headers = token(client, "recepcionista")
+    database = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(database) as connection:
+        for codigo in ("771982", "0771983"):
+            grupo_id = f"{codigo}:HP"
+            payload = {
+                "id": grupo_id,
+                "codigoSolicitacao": codigo,
+                "tipoExameSugerido": "HP",
+                "situacaoRecepcao": "AGUARDANDO_RECEBIMENTO",
+                "dataSolicitacao": "2026-01-01T10:00:00",
+                "prontuario": "1234567",
+                "nomePaciente": "PACIENTE SEIS DIGITOS",
+                "amostras": [{"numeroAmostra": "1", "descricaoMaterial": "Biópsia de pele"}],
+            }
+            connection.execute(
+                "INSERT INTO ap_solicitacoes "
+                "(id, codigo_solicitacao, tipo_exame, situacao_recepcao, data_solicitacao, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (grupo_id, codigo, "HP", "AGUARDANDO_RECEBIMENTO", payload["dataSolicitacao"], json.dumps(payload)),
+            )
+
+    puro = client.get("/api/ap/solicitacoes/771982", headers=headers).json()
+    assert puro["tipo"] == "PENDENTE"
+    assert puro["codigoSolicitacao"] == "771982"
+    assert "amostraBipada" not in puro
+
+    nove_digitos = client.get("/api/ap/solicitacoes/771982001", headers=headers).json()
+    assert nove_digitos["tipo"] == "PENDENTE"
+    assert nove_digitos["codigoSolicitacao"] == "771982"
+    assert nove_digitos["amostraBipada"] == "001"
+    assert nove_digitos["grupoSelecionadoId"] == "771982:HP"
+    assert [g["id"] for g in nove_digitos["examesFiltrados"]] == ["771982:HP"]
+
+    dez_com_zero = client.get("/api/ap/solicitacoes/0771982001", headers=headers).json()
+    assert dez_com_zero["tipo"] == "PENDENTE"
+    assert dez_com_zero["codigoSolicitacao"] == "771982"
+    assert dez_com_zero["amostraBipada"] == "001"
+    assert dez_com_zero["grupoSelecionadoId"] == "771982:HP"
+    assert [g["id"] for g in dez_com_zero["examesFiltrados"]] == ["771982:HP"]
+
+    hifen = client.get("/api/ap/solicitacoes/771982-1", headers=headers).json()
+    assert hifen["tipo"] == "PENDENTE"
+    assert hifen["codigoSolicitacao"] == "771982"
+    assert hifen["amostraBipada"] == "1"
+    assert hifen["grupoSelecionadoId"] == "771982:HP"
+    assert [g["id"] for g in hifen["examesFiltrados"]] == ["771982:HP"]
+
+    fallback_literal = client.get("/api/ap/solicitacoes/0771983001", headers=headers).json()
+    assert fallback_literal["tipo"] == "PENDENTE"
+    assert fallback_literal["codigoSolicitacao"] == "0771983"
+    assert fallback_literal["amostraBipada"] == "001"
+    assert fallback_literal["grupoSelecionadoId"] == "0771983:HP"
+
+
 def test_recebimento_concorrente_nao_gera_numero_interno_duplicado(client):
     headers = token(client, "recepcionista")
     payloads = [entrada("7712301:HP"), entrada("7712301:HP")]
