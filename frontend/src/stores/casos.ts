@@ -68,6 +68,12 @@ export const useCasosStore = defineStore('casos', () => {
     return caso;
   }
 
+  async function cancelarIhq(codigoInternoIhq: string, motivo: string): Promise<CasoAp> {
+    const caso = await casoService.cancelarIhq(codigoInternoIhq, motivo, responsavel.value);
+    if (casoAtual.value?.numeroInterno === caso.numeroInterno) casoAtual.value = caso;
+    return caso;
+  }
+
   function buscarElegiveisIhq(termo: string): Promise<CasoElegivelIhq[]> {
     return casoService.buscarElegiveisIhq(termo);
   }
@@ -94,6 +100,7 @@ export const useCasosStore = defineStore('casos', () => {
     carregarCaso,
     recarregarCasoAtual,
     cancelar,
+    cancelarIhq,
     buscarElegiveisIhq,
     buscar,
     carregarAuditoria,
