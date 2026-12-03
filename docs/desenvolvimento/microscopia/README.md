@@ -3,7 +3,8 @@
 Este roteiro reúne o contexto e os próximos passos da Dupla C. É um guia de
 desenvolvimento, não uma substituição da [especificação do projeto](../../especificacao/SPEC.md).
 Regras clínicas, permissões e contratos ainda não validados devem ser discutidos
-com o SAP e as demais equipes antes da implementação.
+com o SAP e as demais equipes antes da implementação. As decisões tomadas fora
+do escopo da especificação ficam registradas em [DECISOES.md](DECISOES.md).
 
 ## 1. Objetivo e divisão de trabalho
 
