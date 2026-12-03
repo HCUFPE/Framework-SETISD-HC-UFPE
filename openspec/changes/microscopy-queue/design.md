@@ -34,19 +34,19 @@ O catálogo de permissões não tem nada específico de Microscopia. Residente e
 - **Segurança:** `APIRouter` privado por padrão (`Depends(auth_handler.decode_token)`) e `exigir_permissao(Permissao.MICROSCOPIA_CONSULTAR)` no endpoint.
 
 ### 3. Permissão `microscopia:consultar`
-- **Decisão:** nova permissão concedida a `MEDICO_RESIDENTE` e `PATOLOGISTA_PRECEPTOR`. Coordenação/administrador, citotécnico e demais perfis não a recebem. O detalhe do caso continua em `casos:consultar`.
-- **Motivo:** o catálogo exige permissões explícitas e específicas por módulo, e o roteiro orienta não atribuir implicitamente ações clínicas à coordenação. O alcance de consulta clínica da coordenação fica para validação com o SAP (D-007).
+- **Decisão:** nova permissão concedida a `MEDICO_RESIDENTE`, `PATOLOGISTA_PRECEPTOR` e `COORDENACAO_ADMINISTRADOR` (administrador acessa tudo, exceto liberar laudo). Citotécnico e demais perfis não a recebem. O detalhe do caso continua em `casos:consultar`.
+- **Motivo:** o catálogo exige permissões explícitas por módulo. A coordenação/administrador só consulta; não recebe parecer, revisão, aprovação ou liberação do laudo (D-002, D-007).
 - **Atenção:** `resolver_permissoes` une as permissões de vários perfis; os testes devem cobrir perfil combinado.
 
 ### 4. Ordenação e projeção
-- **Decisão:** urgentes primeiro; dentro de cada grupo, `etapaAtualDesde` crescente (o que está há mais tempo na etapa aparece primeiro). Cada item traz: `numeroInterno`, `tipoExame`, `codigoSolicitacao`, `nomePaciente`, `prontuario`, `material` (resumo), `urgente`, `etapaAtualDesde` e `simulado`. Não traz o payload completo.
+- **Decisão:** urgentes primeiro; dentro de cada grupo, `etapaAtualDesde` crescente (o que está há mais tempo na etapa aparece primeiro). Cada item traz: `numeroInterno`, `tipoExame`, `codigoSolicitacao`, `nomePaciente`, `prontuario`, `material` (resumo), `urgente` e `etapaAtualDesde`. Não traz o payload completo.
 - **Motivo:** a fila é uma lista de trabalho; ordem de chegada reduz risco de estagnação (CARE-RF022). Difere da Consulta de casos (mais recente primeiro) por ser uma escolha de uso diferente. Premissa a confirmar com o SAP.
 - **Dados do paciente:** exibidos apenas a quem tem a permissão, em consonância com a RN-05.
 
-### 5. Dados simulados
-- **Decisão:** casos HP fictícios em `EM_MICROSCOPIA` ficam em módulo próprio, fora da lógica da Microscopia, carregados somente quando o ambiente é `development`/`test` e `AP_REQUEST_FIXTURE=demo`. Cada caso simulado leva a marca `simulado: true`, exibida como selo na tela. Em `production` o módulo não é carregado.
-- **Motivo:** o roteiro (seção 1) pede dados fixos identificados como simulados, separados da lógica, sem servir de fallback e sem simular execução, aprovação ou conclusão. O seed apenas coloca casos na fila; nenhum parecer ou aprovação é simulado.
-- **Local:** a definir na implementação, seguindo o padrão de seed já usado pela Recepção (`seed_solicitacoes` e fixtures de demonstração).
+### 5. Dados de demonstração
+- **Decisão:** reaproveitar o fixture de demonstração já existente (`src/providers/fixtures/reception_demo.json`, carregado com `AP_REQUEST_FIXTURE=demo`), que já contém o caso `HP-0005/26` em `EM_MICROSCOPIA`. Não se cria módulo novo nem marca por caso. Os testes montam seus próprios casos HP (urgentes e não urgentes, e casos fora do critério) diretamente no banco de teste.
+- **Motivo:** o fixture já é fictício, fica separado da lógica e só é carregado com o provider `mock`, que `Settings.validate_config()` recusa fora de `development`/`test`/`testing`. Em produção, portanto, nenhum dado de demonstração é carregado. O roteiro (seção 1) pede dados identificados como simulados, separados da lógica, sem servir de fallback e sem simular execução, aprovação ou conclusão; o fixture cumpre isso e nenhum parecer ou aprovação é simulado.
+- **Correção de premissa:** a versão inicial deste design previa um módulo novo com `simulado: true` por caso, por supor que nenhum caso chegava a `EM_MICROSCOPIA`. O fixture existente já cobre isso.
 
 ### 6. Frontend
 - **Decisão:** view `FilaMicroscopia.vue` na rota `/microscopia` (`requiresPermission: 'microscopia:consultar'`, `menu: 'microscopia'`), com store e serviço próprios no padrão `services/ap` (contrato em `types`, implementação HTTP e mock selecionado só explicitamente em desenvolvimento). Busca e "Somente urgentes" são aplicados no cliente sobre a lista recebida, com `FilterChips`, paginação e destaque de urgência iguais aos da Consulta de casos.

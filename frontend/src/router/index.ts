@@ -14,6 +14,7 @@ import RecepcaoAmostras from '../views/ap/RecepcaoAmostras.vue';
 import ConsultaCasos from '../views/ap/ConsultaCasos.vue';
 import DetalheCaso from '../views/ap/DetalheCaso.vue';
 import RejeicoesDevolucoes from '../views/ap/RejeicoesDevolucoes.vue';
+import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -78,6 +79,12 @@ const routes = [
     component: DetalheCaso,
     props: true,
     meta: { requiresAuth: true, requiresPermission: 'casos:consultar', menu: 'consulta' },
+  },
+  {
+    path: '/microscopia',
+    name: 'Fila da Microscopia',
+    component: FilaMicroscopia,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
   },
   {
     path: '/rejeicoes-devolucoes',

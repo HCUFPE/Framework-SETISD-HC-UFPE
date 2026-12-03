@@ -34,6 +34,7 @@ class Permissao(StrEnum):
     CASOS_CANCELAR = "casos:cancelar"
     DEVOLUCOES_CONSULTAR = "devolucoes:consultar"
     DEVOLUCOES_ALTERAR_SITUACAO = "devolucoes:alterar_situacao"
+    MICROSCOPIA_CONSULTAR = "microscopia:consultar"
     SEGURANCA_GERENCIAR = "seguranca:gerenciar"
     AUDITORIA_CONSULTAR = "auditoria:consultar"
 
@@ -56,9 +57,11 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                    Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                    Permissao.RECEPCAO_ACIONAR_PLANTAO}),
     Perfil.MEDICO_RESIDENTE: frozenset({Permissao.CASOS_CONSULTAR,
+                                        Permissao.MICROSCOPIA_CONSULTAR,
                                         Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                         Permissao.RECEPCAO_ACIONAR_PLANTAO}),
     Perfil.PATOLOGISTA_PRECEPTOR: frozenset({Permissao.CASOS_CONSULTAR,
+                                             Permissao.MICROSCOPIA_CONSULTAR,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                              Permissao.RECEPCAO_ACIONAR_PLANTAO}),
     # UC013/UC020 mencionam Citotécnico em processos futuros, mas as permissões
@@ -66,6 +69,7 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     Perfil.CITOTECNICO: frozenset({Permissao.CASOS_CONSULTAR}),
     Perfil.TECNICO_ARQUIVO: frozenset({Permissao.CASOS_CONSULTAR}),
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
+                                                  Permissao.MICROSCOPIA_CONSULTAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,
                                                   Permissao.DEVOLUCOES_CONSULTAR,

@@ -22,7 +22,7 @@ O sistema SHALL listar na fila da Microscopia somente os casos do tipo `HP` com 
 - **THEN** o servidor responde sucesso com lista vazia e a tela exibe a mensagem de fila vazia, sem tratá-la como erro
 
 ### Requirement: Ordenação e conteúdo dos itens da fila
-A fila SHALL listar primeiro os casos urgentes e, dentro de cada grupo, os que estão há mais tempo na etapa (`etapaAtualDesde` crescente). Cada item SHALL conter número interno, tipo de exame, código da solicitação AGHU, nome do paciente, prontuário, resumo do material, urgência, data/hora de entrada na etapa e a indicação de dado simulado, e SHALL NOT expor o payload completo do caso.
+A fila SHALL listar primeiro os casos urgentes e, dentro de cada grupo, os que estão há mais tempo na etapa (`etapaAtualDesde` crescente). Cada item SHALL conter número interno, tipo de exame, código da solicitação AGHU, nome do paciente, prontuário, resumo do material, urgência e data/hora de entrada na etapa, e SHALL NOT expor o payload completo do caso.
 
 #### Scenario: Urgentes primeiro
 - **WHEN** a fila contém casos urgentes e não urgentes
@@ -35,12 +35,12 @@ A fila SHALL listar primeiro os casos urgentes e, dentro de cada grupo, os que e
 ### Requirement: Autorização da fila
 O endpoint da fila SHALL exigir autenticação e a permissão `microscopia:consultar`, verificada no servidor inclusive em chamadas diretas. A consulta SHALL ser somente leitura: não SHALL alterar dados nem gerar registro em `audit_logs`.
 
-#### Scenario: Residente e patologista autorizados
-- **WHEN** uma identidade com perfil `MEDICO_RESIDENTE` ou `PATOLOGISTA_PRECEPTOR` consulta a fila
+#### Scenario: Residente, patologista e administrador autorizados
+- **WHEN** uma identidade com perfil `MEDICO_RESIDENTE`, `PATOLOGISTA_PRECEPTOR` ou `COORDENACAO_ADMINISTRADOR` consulta a fila
 - **THEN** o servidor responde com os itens elegíveis
 
 #### Scenario: Perfil sem a permissão
-- **WHEN** uma identidade autenticada sem `microscopia:consultar`, como `COORDENACAO_ADMINISTRADOR` ou `RECEPCIONISTA`, chama diretamente o endpoint
+- **WHEN** uma identidade autenticada sem `microscopia:consultar`, como `RECEPCIONISTA` ou `CITOTECNICO`, chama diretamente o endpoint
 - **THEN** o servidor responde 403 e não retorna dados da fila
 
 #### Scenario: Sem autenticação
@@ -74,19 +74,19 @@ A tela SHALL apresentar estados distintos para carregamento, fila vazia, indispo
 - **THEN** a tela informa que o usuário não tem acesso à fila
 
 ### Requirement: Abertura do caso a partir da fila
-Clicar em uma linha, ou pressionar Enter com a linha em foco, SHALL abrir o detalhe existente do caso. Ao voltar do detalhe, a fila SHALL manter a busca, os filtros e a página.
+Clicar em uma linha, ou pressionar Enter com a linha em foco, SHALL abrir o detalhe existente do caso. Ao retornar à fila (pelo botão Voltar do navegador ou pelo menu), a fila SHALL manter a busca e os filtros aplicados; a paginação volta à primeira página, como na Consulta de casos.
 
 #### Scenario: Abrir e voltar
-- **WHEN** o usuário filtra a fila, abre um caso e retorna
-- **THEN** a fila exibe os mesmos filtros e a mesma página
+- **WHEN** o usuário filtra a fila, abre um caso e retorna à fila
+- **THEN** a fila exibe a mesma busca e os mesmos filtros
 
-### Requirement: Dados simulados identificados
-Casos fictícios usados para demonstrar a fila SHALL ser carregados somente em ambiente de desenvolvimento ou teste, mantidos em módulo separado da lógica da Microscopia e marcados como simulados na API e na tela. Esses dados SHALL NOT ser usados como fallback de erro, SHALL NOT substituir casos reais e SHALL NOT simular parecer, aprovação ou conclusão.
+### Requirement: Dados de demonstração isolados
+Os casos fictícios usados para demonstrar a fila SHALL vir do fixture de demonstração do backend, carregado somente com o provider mock em ambiente de desenvolvimento ou teste, e SHALL permanecer separados da lógica da Microscopia. Esses dados SHALL NOT ser usados como fallback de erro, SHALL NOT substituir casos reais e SHALL NOT simular parecer, aprovação ou conclusão de microscopia.
 
 #### Scenario: Ambiente de produção
 - **WHEN** o ambiente é `production`
-- **THEN** nenhum caso simulado é carregado e a fila reflete apenas casos reais
+- **THEN** o provider mock é recusado na validação de configuração e nenhum caso de demonstração é carregado
 
-#### Scenario: Caso simulado em desenvolvimento
-- **WHEN** a fila é consultada em desenvolvimento com a fixture de demonstração
-- **THEN** os casos simulados aparecem com a indicação de simulados, e nenhum deles possui parecer, aprovação ou conclusão registrados
+#### Scenario: Demonstração em desenvolvimento
+- **WHEN** a fila é consultada em desenvolvimento com `AP_REQUEST_FIXTURE=demo`
+- **THEN** o caso HP de demonstração em `EM_MICROSCOPIA` aparece na fila, sem parecer, aprovação ou conclusão de microscopia registrados pela fila

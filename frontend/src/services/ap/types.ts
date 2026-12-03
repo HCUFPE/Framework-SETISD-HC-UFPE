@@ -11,6 +11,7 @@ import type {
   ConfirmarEntradaInput,
   DevolucaoDetalhada,
   ExameIhq,
+  ItemFilaMicroscopia,
   LeituraSolicitacao,
   RegistrarNaoConformidadeInput,
   ResultadoBuscaCasos,
@@ -86,4 +87,10 @@ export interface NaoConformidadeService {
 /** Consulta da trilha de auditoria (somente leitura). */
 export interface AuditoriaService {
   listar(): Promise<AuditLog[]>;
+}
+
+/** Fila de trabalho da Microscopia (somente leitura). */
+export interface MicroscopiaService {
+  /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
+  listarFila(): Promise<ItemFilaMicroscopia[]>;
 }

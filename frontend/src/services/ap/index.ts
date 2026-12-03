@@ -7,10 +7,11 @@
 import { db, definirAghuDisponivel, reiniciarDb } from '../../mocks/ap/db';
 import { aghuServiceMock } from './mock/aghuServiceMock';
 import { casoServiceMock } from './mock/casoServiceMock';
+import { microscopiaServiceMock } from './mock/microscopiaServiceMock';
 import { naoConformidadeServiceMock } from './mock/naoConformidadeServiceMock';
 import { copia, latencia } from './mock/util';
-import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, naoConformidadeServiceHttp } from './http';
-import type { AghuService, AuditoriaService, CasoService, NaoConformidadeService } from './types';
+import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, microscopiaServiceHttp, naoConformidadeServiceHttp } from './http';
+import type { AghuService, AuditoriaService, CasoService, MicroscopiaService, NaoConformidadeService } from './types';
 
 export * from './types';
 
@@ -26,6 +27,7 @@ const auditoriaServiceMock: AuditoriaService = {
 export const aghuService: AghuService = usarMockLocal ? aghuServiceMock : aghuServiceHttp;
 export const casoService: CasoService = usarMockLocal ? casoServiceMock : casoServiceHttp;
 export const naoConformidadeService: NaoConformidadeService = usarMockLocal ? naoConformidadeServiceMock : naoConformidadeServiceHttp;
+export const microscopiaService: MicroscopiaService = usarMockLocal ? microscopiaServiceMock : microscopiaServiceHttp;
 export const auditoriaService: AuditoriaService = usarMockLocal ? auditoriaServiceMock : auditoriaServiceHttp;
 
 /**

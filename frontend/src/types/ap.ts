@@ -549,3 +549,17 @@ export interface CasoElegivelIhq {
   elegivel: boolean;
   motivoInelegivel?: string;
 }
+
+/** Item da fila de trabalho da Microscopia: caso HP em microscopia, sem o payload completo. */
+export interface ItemFilaMicroscopia {
+  numeroInterno: string;
+  tipoExame: TipoCasoPrincipal;
+  codigoSolicitacao: string;
+  nomePaciente: string;
+  prontuario: string;
+  /** Resumo das descrições do material (ex.: "BIÓPSIA GÁSTRICA · ÚTERO"). */
+  material: string;
+  urgente: boolean;
+  /** Data/hora de entrada na etapa atual (ISO). */
+  etapaAtualDesde: string;
+}

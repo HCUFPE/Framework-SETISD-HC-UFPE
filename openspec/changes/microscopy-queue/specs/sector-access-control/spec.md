@@ -21,7 +21,7 @@ O catálogo SHALL conceder somente permissões explícitas para operações exis
 
 #### Scenario: Consulta da fila da Microscopia
 
-- **WHEN** uma identidade possui o perfil `MEDICO_RESIDENTE` ou `PATOLOGISTA_PRECEPTOR`
+- **WHEN** uma identidade possui o perfil `MEDICO_RESIDENTE`, `PATOLOGISTA_PRECEPTOR` ou `COORDENACAO_ADMINISTRADOR`
 - **THEN** o catálogo concede `microscopia:consultar` para consultar a fila de casos da Microscopia
-- **AND** nenhum outro perfil, inclusive `COORDENACAO_ADMINISTRADOR`, recebe essa permissão
-- **AND** a permissão não concede, por consequência, parecer, revisão, aprovação ou devolução, que permanecem sem concessão até serem implementados
+- **AND** nenhum outro perfil recebe essa permissão
+- **AND** a permissão não concede, por consequência, parecer, revisão, aprovação ou devolução (inclusive para o administrador, que não libera laudo), que permanecem sem concessão até serem implementados

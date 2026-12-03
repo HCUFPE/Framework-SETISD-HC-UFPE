@@ -16,7 +16,14 @@ import type {
   SolicitacaoAghu,
   VincularIhqInput,
 } from '../../types/ap';
-import { ServiceError, type AghuService, type AuditoriaService, type CasoService, type NaoConformidadeService } from './types';
+import {
+  ServiceError,
+  type AghuService,
+  type AuditoriaService,
+  type CasoService,
+  type MicroscopiaService,
+  type NaoConformidadeService,
+} from './types';
 
 async function requisicao<T>(operacao: () => Promise<AxiosResponse<T>>): Promise<T> {
   try {
@@ -85,6 +92,10 @@ export const naoConformidadeServiceHttp: NaoConformidadeService = {
   listarDevolucoes: () => requisicao(() => api.get('/api/ap/devolucoes')),
   atualizarSituacao: (devolucaoId: number, situacao: SituacaoDevolucao, _usuario: Responsavel) =>
     requisicao(() => api.patch(`/api/ap/devolucoes/${devolucaoId}/situacao`, { situacao })),
+};
+
+export const microscopiaServiceHttp: MicroscopiaService = {
+  listarFila: () => requisicao(() => api.get('/api/ap/microscopia/fila')),
 };
 
 export const auditoriaServiceHttp: AuditoriaService = {
