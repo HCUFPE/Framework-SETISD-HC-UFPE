@@ -22,6 +22,7 @@ editada unilateralmente.
 | D-004 | "Não fechou o diagnóstico" x devolução do parecer | DECIDIDA |
 | D-005 | Recebimento do caso na etapa de Microscopia | EM ABERTO |
 | D-006 | Registro do parecer no AGHU | EM ABERTO |
+| D-007 | Fila da Microscopia (change `microscopy-queue`) | PROPOSTA |
 
 ---
 
@@ -136,3 +137,27 @@ editada unilateralmente.
   AGHU é feito manualmente, copiando o texto salvo no Sistema AP.
 - **Decidir/confirmar:** se a interface deve oferecer apoio à cópia do texto para
   o AGHU, como previsto para a macroscopia (CARE-RF014).
+
+## D-007. Fila da Microscopia
+
+- **Data:** 2026-12-03. **Origem:** elaboração do change `microscopy-queue`
+  (`openspec/changes/microscopy-queue/`), a confirmar pelo responsável da frente.
+- **Proposta:**
+  1. **Elegibilidade:** casos `HP` com status `EM_MICROSCOPIA` e etapa `MICROSCOPIA`.
+     Outros tipos (CG, CCV, CO, Revisão) ficam fora desta rodada.
+  2. **Quem consulta:** nova permissão `microscopia:consultar` para residente e
+     patologista/preceptor. Coordenação/administrador **não** consulta a fila por
+     ora; o alcance de consulta clínica da coordenação segue pendente de validação
+     com o SAP (README, seção 2).
+  3. **Ordenação:** urgentes primeiro e, em cada grupo, os mais antigos na etapa
+     primeiro (lista de trabalho). É uma premissa, diferente da Consulta de casos
+     (mais recentes primeiro).
+  4. **Quem vê a fila:** todos os residentes e patologistas veem a mesma fila. O
+     campo "Patologista Designado" da planilha (condicional) não filtra a fila
+     nesta rodada.
+  5. **Dados simulados:** como nenhuma frente move casos HP para `EM_MICROSCOPIA`,
+     a demonstração usa casos fictícios fixos, marcados como simulados, só em
+     desenvolvimento/teste e nunca como fallback.
+- **Fora do change:** onde o patologista encontra casos `AGUARDANDO_APROVACAO` (vai
+  para o change de revisão) e o recebimento na etapa (D-005).
+- **Referências:** roteiro, seções 6.2 e 1 (integrações provisórias); CARE-RF011.
