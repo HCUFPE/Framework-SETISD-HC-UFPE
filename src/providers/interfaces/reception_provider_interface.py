@@ -32,6 +32,10 @@ class ReceptionProviderInterface(ABC):
         """Insere ou atualiza os campos locais da solicitação."""
 
     @abstractmethod
+    async def cancelar_solicitacao(self, grupo_id: str, cancelamento: dict[str, Any]) -> dict[str, Any] | None:
+        """Atualiza o grupo pendente de forma condicional para evitar corrida com recebimento."""
+
+    @abstractmethod
     async def listar_casos(self) -> list[dict[str, Any]]:
         """Lista casos com relações necessárias às telas existentes."""
 
@@ -56,6 +60,14 @@ class ReceptionProviderInterface(ABC):
         """Persiste o vínculo de IHQ recebido para o caso de origem."""
 
     @abstractmethod
+    async def buscar_ihq(self, codigo_interno: str) -> dict[str, Any] | None:
+        """Busca exame de IHQ pelo código interno normalizado."""
+
+    @abstractmethod
+    async def atualizar_ihq(self, codigo_interno: str, exame: dict[str, Any]) -> None:
+        """Atualiza o payload persistido de um exame de IHQ sem exclusão física."""
+
+    @abstractmethod
     async def adicionar_historico(self, caso_numero: str, evento: dict[str, Any]) -> dict[str, Any]:
         """Acrescenta evento imutável ao histórico e retorna seu identificador."""
 
@@ -74,3 +86,7 @@ class ReceptionProviderInterface(ABC):
     @abstractmethod
     async def atualizar_situacao_devolucao(self, devolucao_id: int, situacao: str) -> dict[str, Any] | None:
         """Atualiza situação e retorna os estados anterior/atual sem confirmar a transação."""
+
+    @abstractmethod
+    async def associar_ocorrencias_reabertas(self, solicitacao_id: str, caso_numero: str) -> list[dict[str, Any]]:
+        """Associa ao caso as ocorrências de rejeição pré-recepção regularizadas para o grupo."""

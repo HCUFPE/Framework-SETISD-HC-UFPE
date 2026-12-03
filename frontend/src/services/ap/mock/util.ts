@@ -48,8 +48,29 @@ export function casoInterno(numeroInterno: string): CasoAp | undefined {
 
 /** Compõe o caso com conferência, não conformidades e devoluções e devolve uma cópia. */
 export function montarCaso(caso: CasoAp): CasoAp {
+  const derivados = [
+    ...db.casos
+      .filter((d) => d.casoOrigemNumero === caso.numeroInterno)
+      .map((d) => ({
+        codigoInterno: d.numeroInterno,
+        numeroInterno: d.numeroInterno,
+        tipo: 'REVISAO' as const,
+        status: d.status,
+        data: d.dataEntradaSap,
+        navegavel: true,
+      })),
+    ...caso.ihqs.map((i) => ({
+      codigoInterno: i.codigoInternoIhq,
+      tipo: 'IHQ' as const,
+      status: i.status,
+      data: i.recebidaEm,
+      solicitacaoAghuCodigo: i.solicitacaoAghuCodigo,
+      navegavel: false,
+    })),
+  ].sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
   const composto: CasoAp = {
     ...caso,
+    examesDerivados: derivados,
     conferencia: db.conferencias.find((c) => c.casoNumero === caso.numeroInterno && c.resultado === 'ACEITA'),
     naoConformidades: db.naoConformidades.filter((nc) => nc.casoNumero === caso.numeroInterno),
     devolucoes: db.devolucoes.filter((d) => d.casoNumero === caso.numeroInterno),
