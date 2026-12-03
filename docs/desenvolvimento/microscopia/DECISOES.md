@@ -16,7 +16,7 @@ editada unilateralmente.
 
 | ID | Assunto | Situação |
 | --- | --- | --- |
-| D-001 | Campos do parecer preliminar | DECIDIDA (lista de campos em aberto) |
+| D-001 | Campos e formato do parecer preliminar (texto simples) | DECIDIDA |
 | D-002 | Quem aprova o parecer | DECIDIDA |
 | D-003 | Retorno do parecer ao residente | PROPOSTA |
 | D-004 | "Não fechou o diagnóstico" x devolução do parecer | DECIDIDA |
@@ -31,11 +31,19 @@ editada unilateralmente.
 - **Decisão:** todos os campos do parecer preliminar são obrigatórios para o
   envio. Um rascunho incompleto pode ser salvo e retomado, mas não pode ser
   enviado para revisão nem avançar a etapa (CARE-RF005).
-- **Motivo:** simplificar a validação e evitar pareceres parciais em revisão.
-- **Em aberto:** a **lista de campos** ainda não foi definida. O modelo de dados
-  (`registro_diagnostico`) prevê apenas `conteudo` e `observacao`. Definir a
-  lista antes de modelar o formulário e a validação.
-- **Referências:** CARE-RF005; modelo de dados, seção 2.7.
+- **Formato do parecer (decidido):** por ora, o parecer é **um texto simples**,
+  armazenado em `conteudo` (`registro_diagnostico`, tipo `PARECER_PRELIMINAR`).
+  Esse texto é, portanto, o único campo obrigatório. Texto vazio ou só com
+  espaços não conta como preenchido.
+- **Motivo:** manter a primeira versão simples. O dicionário de dados da planilha
+  interna não possui campos de parecer preliminar, e o fluxograma TO-BE registra
+  o parecer no AGHU, sem estrutura definida.
+- **Evolução:** se o SAP definir um parecer estruturado (por exemplo, diagnóstico
+  ou classificação), a lista de campos deve ser registrada aqui antes de alterar
+  o modelo e a validação. Os demais campos de `registro_diagnostico` (versão,
+  status, autor e aprovador) seguem o modelo de dados, seção 2.7.
+- **Referências:** CARE-RF005; modelo de dados, seção 2.7; dicionário de dados da
+  planilha interna.
 
 ## D-002. Quem aprova o parecer
 
