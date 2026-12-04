@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends
 from typing import List
+from ..auth.auth import require_permission
+dependencies=[Depends(require_permission("recebimento.criar", "recebimento.listar", "cadastro.auxiliar"))]
 
 from ..controllers import paciente_controller
 # Alteração: Importamos apenas a FÁBRICA

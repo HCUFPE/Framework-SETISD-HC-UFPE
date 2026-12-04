@@ -11,6 +11,9 @@ from ..dependencies import get_recebimento_provider, get_solicitacao_provider
 from ..providers.interfaces.recebimento_provider_interface import RecebimentoProviderInterface
 from ..providers.interfaces.solicitacao_provider_interface import (COLUNAS_ORDENAVEIS,SolicitacaoProviderInterface,)
 from ..resources.database import get_app_db_session
+from ..auth.auth import require_permission
+# troca dependencies=[Depends(auth_handler.decode_token)]
+dependencies=[Depends(require_permission("recebimento.criar", "recebimento.listar"))]
 
 # --- PONTO ÚNICO DE CONFIGURAÇÃO PARA ESTE ROTEADOR ---
 # Para ler direto do AGHU, altere esta linha para "postgres".
