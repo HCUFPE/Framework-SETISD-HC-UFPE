@@ -1,5 +1,16 @@
 <template>
   <div class="space-y-6">
+    <div class="flex flex-wrap gap-4 text-sm">
+      <router-link class="font-medium text-blue-700 underline" to="/importacao">Importar planilha do Forms</router-link>
+      <router-link class="font-medium text-blue-700 underline" to="/dashboard">Ver indicadores</router-link>
+      <router-link
+        v-if="store.vencidos24h"
+        class="font-medium text-red-700 underline"
+        :to="{ path: '/fila', query: { apenas_24h_vencidos: '1' } }"
+      >
+        {{ store.vencidos24h }} prazo(s) de confirmação vencido(s)
+      </router-link>
+    </div>
     <!-- Filtros (query params snake_case; o filtro geográfico não altera o score) -->
     <Card>
       <form class="grid grid-cols-1 md:grid-cols-4 gap-x-4" @submit.prevent="aplicarFiltros">
@@ -332,7 +343,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import { ArrowPathIcon, EyeIcon, FunnelIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import Card from '../components/Card.vue';
@@ -356,6 +368,7 @@ import {
 } from '../types/exames';
 
 const store = useExamesStore();
+const route = useRoute();
 const toast = useToast();
 
 const ROTULO_STATUS: Record<StatusOperacional, string> = {
@@ -507,7 +520,23 @@ function irPara(novoOffset: number) {
   carregar();
 }
 watch(limite, () => irPara(0));
-onMounted(carregar);
+watch(
+  () => route.query,
+  (query) => {
+    if (route.path !== '/fila') return;
+    Object.assign(filtros, filtrosVazios(), {
+      codigo_exame: typeof query.exame === 'string' ? query.exame : '',
+      regiao: typeof query.regiao === 'string' && Object.prototype.hasOwnProperty.call(ROTULO_REGIAO, query.regiao)
+        ? query.regiao as RegiaoGeografica
+        : undefined,
+      status_higienizacao: query.status_higienizacao === 'NAO_ENCONTRADA' ? 'NAO_ENCONTRADA' : undefined,
+      apenas_tfd: query.apenas_tfd === '1',
+      apenas_24h_vencidos: query.apenas_24h_vencidos === '1',
+    }, store.consumirFiltros());
+    aplicarFiltros();
+  },
+  { immediate: true },
+);
 
 // ---- Detalhe ------------------------------------------------------------
 const detalheAberto = ref(false);
@@ -558,6 +587,7 @@ async function salvarStatus() {
   toast.success(`Status atualizado: ${ROTULO_STATUS[atualizado.statusOperacional]}.${agendado}`);
   itemStatus.value = null;
   carregar();
+  void store.atualizarVencidos24h();
 }
 
 // ---- Busca ativa no AGHU -------------------------------------------------
@@ -602,5 +632,6 @@ async function vincular(codigoSolicitacao: string, codigoExame: string) {
   toast.success(`Solicitação ${atualizado.codigoSolicitacao} vinculada (${ROTULO_HIGIENIZACAO[atualizado.statusHigienizacao]}).`);
   itemBusca.value = null;
   carregar();
+  void store.atualizarVencidos24h();
 }
 </script>
