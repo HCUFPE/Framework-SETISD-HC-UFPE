@@ -3,3 +3,4 @@
 - [x] 1.3 Receber o retorno para revisão da peça (contrato com a Dupla C) e exibir os selos de retorno técnico e por erro na fila. Verificar o novo registro.
 - [x] 1.4 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
 - [x] 1.5 Conferir no navegador (07/12): devolução pela bancada, regularização pela Recepção e selo “Regularizado após devolução” na fila.
+- [x] 1.6 Descartar os cassetes da ocorrência na devolução à Recepção (decisão de 08/12: a amostra que volta é nova). Verificar a remoção lógica com auditoria, a árvore sem os cassetes e a nova macroscopia começando sem rascunho e na letra A.

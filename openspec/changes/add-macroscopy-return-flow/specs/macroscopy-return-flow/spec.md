@@ -2,13 +2,19 @@
 
 ### Requirement: Não conformidade identificada na Macroscopia
 
-O sistema SHALL permitir registrar uma não conformidade a partir da Macroscopia, com motivo de uma lista fechada e texto livre obrigatório apenas no motivo “Outros”. O usuário SHALL informar se a macro já salvou algo no AGHU; a resposta SHALL decidir entre devolver à Recepção, mantendo a solicitação, e cancelar o exame. O registro SHALL encerrar a ocorrência de Macroscopia e preservar o rascunho ou o registro existentes.
+O sistema SHALL permitir registrar uma não conformidade a partir da Macroscopia, com motivo de uma lista fechada e texto livre obrigatório apenas no motivo “Outros”. O usuário SHALL informar se a macro já salvou algo no AGHU; a resposta SHALL decidir entre devolver à Recepção, mantendo a solicitação, e cancelar o exame. O registro SHALL encerrar a ocorrência de Macroscopia e preservar o rascunho ou o registro existentes. Na devolução à Recepção, como a amostra que volta é nova (decisão de 08/12), o sistema SHALL remover logicamente os cassetes daquela ocorrência, e a nova macroscopia SHALL começar sem rascunho e sem cassetes.
 
 #### Scenario: Frascos divergentes antes de salvar no AGHU
 
 - **WHEN** o profissional registra “quantidade de frascos divergente” e informa que a macro não salvou no AGHU
 - **THEN** o caso fica `DEVOLVIDO` e sai da fila
 - **AND** a linha do tempo mostra a não conformidade com a etapa `MACROSCOPIA`
+
+#### Scenario: Cassetes descartados na devolução
+
+- **WHEN** o caso devolvido já tinha cassetes registrados na ocorrência encerrada
+- **THEN** os cassetes são removidos logicamente, com auditoria, e somem da árvore de materiais
+- **AND** quando a Recepção regulariza, a nova macroscopia abre sem rascunho, e o primeiro cassete volta a ser “A”
 
 #### Scenario: Erro depois de salvar no AGHU
 
