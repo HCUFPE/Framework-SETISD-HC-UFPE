@@ -1,0 +1,7 @@
+- [x] 1.1 Generalizar fila, leitura e chegada num controller base com a etapa como parâmetro. Verificar que os testes da Macroscopia continuam passando.
+- [x] 1.2 Adicionar `processamento:registrar` e `processamento:concluir` ao catálogo. Verificar 403 para perfis sem concessão.
+- [x] 1.3 Implementar fila e chegada do Processamento. Verificar ordenação, leitura por código de cassete, idempotência e recusa de CG.
+- [x] 1.4 Implementar a sugestão e a edição de lâminas por cassete. Verificar uma H&E por cassete e uma a mais por coloração especial, a idempotência e a remoção lógica sem reaproveitar código.
+- [x] 1.5 Implementar a conclusão com encaminhamento à Microscopia. Verificar o 422 para cassete sem lâmina, o estado `EM_MICROSCOPIA`, o 409 depois da conclusão e o *rollback*.
+- [x] 1.6 Criar as telas, a rota e o menu, e mostrar as lâminas na árvore do detalhe. Conferido no navegador em 07/12: HP-0009/26 da Macroscopia até a fila da Microscopia.
+- [x] 1.7 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
