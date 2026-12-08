@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import api from '../services/api';
-import { executar } from '../services/requisicao';
+import { executar, mensagemErro } from '../services/requisicao';
 import { useImportacoesStore } from './importacoes';
 import type {
   IAtualizarStatusRequest,
@@ -105,28 +105,62 @@ export const useExamesStore = defineStore('exames', () => {
     }
   }
 
-  /** Carrega uma página da fila na ordem da API; o total vem do header X-Total-Count. */
+  let consultaFila = 0;
+  let consultaDetalhe = 0;
+
+  /**
+   * Carrega uma página da fila na ordem da API; o total vem do header X-Total-Count.
+   * Só a requisição mais recente escreve no estado: uma resposta lenta e antiga
+   * (ex.: dois cliques em "Próxima") não sobrescreve a página atual.
+   */
   async function carregarFila(filtros: IFiltrosFila, limit: number, offset: number) {
-    const resultado = await executar(carregando, erro, async () => {
+    const consulta = ++consultaFila;
+    carregando.value = true;
+    erro.value = null;
+    try {
       const resposta = await consultarFila(filtros, limit, offset);
+      if (consulta !== consultaFila) return null;
       itens.value = resposta.data;
       total.value = Number(resposta.headers['x-total-count'] ?? resposta.data.length);
       return resposta.data;
-    });
-    if (resultado === null) {
+    } catch (e) {
+      if (consulta !== consultaFila) return null;
+      erro.value = mensagemErro(e);
       itens.value = [];
       total.value = 0;
+      return null;
+    } finally {
+      if (consulta === consultaFila) carregando.value = false;
     }
-    return resultado;
   }
 
-  /** Detalhe com outros exames do prontuário, todos os alertas e orientações de preparo. */
+  /**
+   * Detalhe com outros exames do prontuário, todos os alertas e orientações de preparo.
+   * Respostas de um item aberto antes são descartadas, para o modal nunca mostrar outro paciente.
+   */
   async function carregarDetalhe(id: number) {
+    const consulta = ++consultaDetalhe;
     detalhe.value = null;
-    return executar(carregandoDetalhe, erroDetalhe, async () => {
-      detalhe.value = (await api.get<IItemFilaDetalhe>(`/api/exames/fila/${id}`)).data;
-      return detalhe.value;
-    });
+    carregandoDetalhe.value = true;
+    erroDetalhe.value = null;
+    try {
+      const dados = (await api.get<IItemFilaDetalhe>(`/api/exames/fila/${id}`)).data;
+      if (consulta !== consultaDetalhe) return null;
+      detalhe.value = dados;
+      return dados;
+    } catch (e) {
+      if (consulta === consultaDetalhe) erroDetalhe.value = mensagemErro(e);
+      return null;
+    } finally {
+      if (consulta === consultaDetalhe) carregandoDetalhe.value = false;
+    }
+  }
+
+  /** Invalida o detalhe em andamento (ex.: ao fechar o modal). */
+  function descartarDetalhe() {
+    consultaDetalhe += 1;
+    detalhe.value = null;
+    carregandoDetalhe.value = false;
   }
 
   /** Transição de status operacional (auditada no backend). */
@@ -178,6 +212,7 @@ export const useExamesStore = defineStore('exames', () => {
     limparVencidos24h,
     carregarFila,
     carregarDetalhe,
+    descartarDetalhe,
     atualizarStatus,
     buscarAghu,
     vincularSolicitacao,

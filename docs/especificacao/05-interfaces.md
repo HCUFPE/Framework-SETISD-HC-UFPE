@@ -149,6 +149,7 @@ export interface IItemFila {
   utilizaTfd: boolean;
   unidadeSolicitante: string | null;
   dataSolicitacao: string | null;
+  entradaFilaEm: string | null; // created_at (UTC); base de data dos KPIs
   dataRetornoMedico: string | null;
   statusHigienizacao: StatusHigienizacao;
   statusOperacional: StatusOperacional;

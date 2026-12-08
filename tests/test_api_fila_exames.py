@@ -10,7 +10,7 @@ from tests.fila_fixtures import FilaApi, fila_api  # noqa: F401 - fixture
 CAMPOS_ITEM_FILA = {
     "id", "codigoSolicitacao", "codigoExame", "nomeExame", "prontuario", "nomePaciente",
     "telefoneContato", "municipio", "regiaoGeografica", "utilizaTfd", "unidadeSolicitante",
-    "dataSolicitacao", "dataRetornoMedico", "statusHigienizacao", "statusOperacional",
+    "dataSolicitacao", "entradaFilaEm", "dataRetornoMedico", "statusHigienizacao", "statusOperacional",
     "scorePrioridade", "motivosPrioridade", "alertas", "contatoIniciadoEm", "prazoConfirmacaoEm",
     "dataAgendadaAghu", "preparoOrientado",
 }
@@ -58,6 +58,9 @@ def test_fila_ordenada_com_contrato_camel_case(fila_api: FilaApi) -> None:
     assert corpo[0]["nomeExame"] == "ULTRASSONOGRAFIA DE ABDOME TOTAL"
     assert corpo[0]["dataSolicitacao"].startswith("2026-11-20")
     assert resposta.headers["X-Total-Count"] == "2"
+    # Entrada na fila (created_at): mesma base de data dos KPIs do dashboard.
+    assert corpo[0]["entradaFilaEm"] is not None
+    assert not corpo[0]["entradaFilaEm"].startswith("2026-11-20")
 
 
 def test_itens_finalizados_e_nao_validos_ficam_fora_por_padrao(fila_api: FilaApi) -> None:

@@ -3,13 +3,14 @@
     <div class="flex flex-wrap gap-4 text-sm">
       <router-link class="font-medium text-blue-700 underline" to="/importacao">Importar planilha do Forms</router-link>
       <router-link class="font-medium text-blue-700 underline" to="/dashboard">Ver indicadores</router-link>
-      <router-link
+      <button
         v-if="store.vencidos24h"
+        type="button"
         class="font-medium text-red-700 underline"
-        :to="{ path: '/fila', query: { apenas_24h_vencidos: '1' } }"
+        @click="verVencidos24h"
       >
         {{ store.vencidos24h }} prazo(s) de confirmação vencido(s)
-      </router-link>
+      </button>
     </div>
     <!-- Filtros (query params snake_case; o filtro geográfico não altera o score) -->
     <Card>
@@ -175,7 +176,7 @@
     </Card>
 
     <!-- Detalhe da solicitação -->
-    <Modal :show="detalheAberto" largura="max-w-3xl" @close="detalheAberto = false">
+    <Modal :show="detalheAberto" largura="max-w-3xl" @close="fecharDetalhe">
       <template #header>Detalhe da solicitação</template>
       <div class="max-h-[65vh] overflow-y-auto pr-1 space-y-5 text-sm">
         <p v-if="store.carregandoDetalhe">Carregando…</p>
@@ -344,7 +345,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import { ArrowPathIcon, EyeIcon, FunnelIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import Card from '../components/Card.vue';
@@ -369,6 +370,7 @@ import {
 
 const store = useExamesStore();
 const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 
 const ROTULO_STATUS: Record<StatusOperacional, string> = {
@@ -520,6 +522,19 @@ function irPara(novoOffset: number) {
   carregar();
 }
 watch(limite, () => irPara(0));
+
+/**
+ * Atalho "prazos vencidos": se a URL já tem o filtro, o watch de route.query não dispara
+ * (ex.: o usuário desmarcou o checkbox), então o filtro é aplicado diretamente.
+ */
+function verVencidos24h() {
+  if (route.query.apenas_24h_vencidos === '1') {
+    Object.assign(filtros, filtrosVazios(), { apenas_24h_vencidos: true });
+    aplicarFiltros();
+  } else {
+    router.push({ path: '/fila', query: { apenas_24h_vencidos: '1' } });
+  }
+}
 watch(
   () => route.query,
   (query) => {
@@ -546,6 +561,10 @@ const outrosExames = computed(() =>
 function abrirDetalhe(id: number) {
   detalheAberto.value = true;
   store.carregarDetalhe(id);
+}
+function fecharDetalhe() {
+  detalheAberto.value = false;
+  store.descartarDetalhe();
 }
 
 // ---- Status ---------------------------------------------------------------

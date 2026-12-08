@@ -93,7 +93,7 @@ def _enriquecer(
     aghu: Mapping[tuple[str, str], Mapping[str, Any]],
     regras_exames: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """Completa nome do exame e data de solicitação com o AGHU (ou fallback local)."""
+    """Completa nome do exame e data de solicitação com o AGHU (ou fallback local) e expõe a entrada na fila."""
     linha = aghu.get(_chave_aghu(item.get("codigo_solicitacao"), item.get("codigo_exame")))
     regra = regras_exames.get(normalizar_texto(item.get("codigo_exame")))
     enriquecido = dict(item)
@@ -101,6 +101,7 @@ def _enriquecer(
         (linha or {}).get("nome_exame") or (regra or {}).get("nome_exame") or item.get("exame_informado_forms")
     )
     enriquecido["data_solicitacao"] = (linha or {}).get("data_solicitacao") or item.get("created_at")
+    enriquecido["entrada_fila_em"] = item.get("created_at")
     return enriquecido
 
 

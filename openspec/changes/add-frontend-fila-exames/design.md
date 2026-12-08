@@ -1,7 +1,7 @@
 ## Context
 
 - Backend da fila (TASK-010) no `master`: `src/routers/exames.py`, `src/schemas/fila.py` e `src/controllers/fila_controller.py`. Respostas da fila em camelCase (`alias_generator=to_camel`); query params em snake_case; `GET /api/exames/aghu/buscar` devolve as linhas do provider AGHU em snake_case (`prontuario`, `nome`, `codigo_solicitacao`, `codigo_exame`, `nome_exame`, `data_solicitacao`, `unidade_solicitante`...).
-- Datas: o SQLite guarda UTC sem fuso e o Pydantic serializa sem `Z` (`contatoIniciadoEm`, `prazoConfirmacaoEm`, `dataAgendadaAghu`, `outrosExames[].dataAgendada`). `dataSolicitacao` vem do AGHU (hora local, sem fuso) ou cai para `created_at`; `dataRetornoMedico` é uma data (`YYYY-MM-DD`).
+- Datas: o SQLite guarda UTC sem fuso e o Pydantic serializa sem `Z` (`contatoIniciadoEm`, `prazoConfirmacaoEm`, `dataAgendadaAghu`, `outrosExames[].dataAgendada`). `dataSolicitacao` vem do AGHU (hora local, sem fuso) ou cai para `created_at`; `dataRetornoMedico` é uma data (`YYYY-MM-DD`). `entradaFilaEm` é o `created_at` do item (UTC sem `Z`), a mesma base de data dos KPIs de `/api/dashboard/kpis`; o dashboard filtra o período e calcula a espera por ele.
 - Sem filtro de status, a API só devolve itens `VALIDA` em `NA_FILA`, `AGUARDANDO_CONFIRMACAO_24H` ou `SEM_RESPOSTA_24H`. Itens `NAO_ENCONTRADA`/`DIVERGENCIA_EXAME` só aparecem filtrando pela higienização.
 - Frontend: Vue 3 + Pinia (setup stores, como `auth.ts`), Axios com interceptadores em `services/api.ts` (não alterar), toasts com `vue-toastification`, componentes base `DataTable`, `Modal`, `Card`, `Button`.
 

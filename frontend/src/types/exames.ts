@@ -51,6 +51,8 @@ export interface IItemFila {
   utilizaTfd: boolean;
   unidadeSolicitante: string | null;
   dataSolicitacao: string | null;
+  /** Instante de entrada na fila (mesma base de data dos KPIs da API). */
+  entradaFilaEm: string | null;
   dataRetornoMedico: string | null;
   statusHigienizacao: StatusHigienizacao;
   statusOperacional: StatusOperacional;

@@ -367,7 +367,7 @@
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span class="text-2xl font-extrabold text-slate-800 tabular-nums">
-                {{ totalAtivosNaFila }}
+                {{ totalAnelRegioes }}
               </span>
               <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 Na fila
@@ -644,6 +644,11 @@ const ultimaAtualizacaoFormatada = computed(() => {
 
 const totalAtivosNaFila = computed(() => kpis.value.totalNaFila + kpis.value.aguardando24h);
 
+/** Total do anel: soma das regiões, para os segmentos fecharem o círculo. */
+const totalAnelRegioes = computed(() =>
+  kpis.value.filaPorRegiao.reduce((acc, reg) => acc + reg.quantidade, 0),
+);
+
 const tempoMedioFormatado = computed(() =>
   kpis.value.tempoMedioEsperaDias.toFixed(1).replace('.', ','),
 );
@@ -675,7 +680,7 @@ function calcularLarguraBarra(valor: number, maximo: number): number {
 }
 
 const segmentosAnel = computed(() => {
-  const total = totalAtivosNaFila.value;
+  const total = totalAnelRegioes.value;
   if (total <= 0) {
     return [];
   }

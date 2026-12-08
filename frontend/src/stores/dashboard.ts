@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import axios from 'axios';
 import { useToast } from 'vue-toastification';
 import api from '../services/api';
 import { mensagemErro } from '../services/requisicao';
@@ -24,6 +25,15 @@ const LABELS_REGIAO: Record<RegiaoGeografica, string> = {
 };
 
 const ORDEM_REGIOES: RegiaoGeografica[] = ['CAPITAL', 'RMR', 'INTERIOR', 'NAO_INFORMADO'];
+
+/** Chave local (e da Fila) para itens sem código de exame; a API agrega como NAO_INFORMADO. */
+const EXAME_PENDENTE = 'PENDENTE';
+const NOME_EXAME_PENDENTE = 'Aguardando Vínculo AGHU';
+
+/** Entrada na fila: mesma base de data usada pelos KPIs da API (`created_at`). */
+function dataEntrada(item: { entradaFilaEm: string | null; dataSolicitacao: string | null }): string | null {
+  return item.entradaFilaEm ?? item.dataSolicitacao;
+}
 
 function dataUtc(valor: string): number {
   return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? valor : `${valor}Z`);
@@ -54,10 +64,12 @@ export const useDashboardStore = defineStore('dashboard', () => {
 
   const itensRecorte = computed(() => {
     const limiteMs = periodoDias.value === 'TODOS' ? null : Date.now() - periodoDias.value * MS_DIA;
-    return examesStore.itensEnriquecidos.filter((item) =>
-      (!unidadeFiltro.value || item.unidadeSolicitante === unidadeFiltro.value) &&
-      (limiteMs === null || (item.dataSolicitacao !== null && dataUtc(item.dataSolicitacao) >= limiteMs)),
-    );
+    return examesStore.itensEnriquecidos.filter((item) => {
+      if (unidadeFiltro.value && item.unidadeSolicitante !== unidadeFiltro.value) return false;
+      const entrada = dataEntrada(item);
+      // Itens sem data entram no recorte (comportamento anterior), em vez de sumirem.
+      return limiteMs === null || entrada === null || dataUtc(entrada) >= limiteMs;
+    });
   });
 
   const kpis = computed<IKpiDashboardView>(() => {
@@ -69,9 +81,9 @@ export const useDashboardStore = defineStore('dashboard', () => {
         item.statusOperacional === 'AGUARDANDO_CONFIRMACAO_24H',
     );
 
-    const totalNaFila = itensValidos.filter(
-      (item) => item.statusOperacional === 'NA_FILA',
-    ).length;
+    // Mesmo universo da API: distribuições e espera consideram só itens válidos NA_FILA.
+    const naFila = itensValidos.filter((item) => item.statusOperacional === 'NA_FILA');
+    const totalNaFila = naFila.length;
 
     const aguardando24h = itensValidos.filter(
       (item) => item.statusOperacional === 'AGUARDANDO_CONFIRMACAO_24H',
@@ -100,13 +112,14 @@ export const useDashboardStore = defineStore('dashboard', () => {
     const divergenciasDetectadas = itensRecorte.value.filter((i) => i.statusHigienizacao === 'DIVERGENCIA_EXAME').length;
     const naoEncontradasAghu = itensRecorte.value.filter((i) => i.statusHigienizacao === 'NAO_ENCONTRADA').length;
 
-    // Tempo médio de espera (dias) dos itens ativos na fila
-    const esperasDias = ativosNaFila
+    // Tempo médio de espera (dias) desde a entrada na fila, como na API
+    const esperasDias = naFila
       .map((item) => {
-        if (!item.dataSolicitacao) {
+        const entrada = dataEntrada(item);
+        if (!entrada) {
           return null;
         }
-        const ts = dataUtc(item.dataSolicitacao);
+        const ts = dataUtc(entrada);
         if (Number.isNaN(ts)) {
           return null;
         }
@@ -121,11 +134,11 @@ export const useDashboardStore = defineStore('dashboard', () => {
 
     const totalTfdFila = ativosNaFila.filter((item) => item.utilizaTfd).length;
 
-    // Volume na fila ativa por exame
+    // Volume na fila por exame
     const mapaExames = new Map<string, { codigoExame: string; exame: string; quantidade: number }>();
-    for (const item of ativosNaFila) {
-      const codigo = item.codigoExame ?? 'PENDENTE';
-      const nome = item.nomeExame ?? 'Aguardando Vínculo AGHU';
+    for (const item of naFila) {
+      const codigo = item.codigoExame || EXAME_PENDENTE;
+      const nome = item.codigoExame ? (item.nomeExame ?? item.codigoExame) : NOME_EXAME_PENDENTE;
       const atual = mapaExames.get(codigo);
       if (atual) {
         atual.quantidade += 1;
@@ -137,9 +150,9 @@ export const useDashboardStore = defineStore('dashboard', () => {
       (a, b) => b.quantidade - a.quantidade || a.codigoExame.localeCompare(b.codigoExame),
     );
 
-    // Volume na fila ativa por unidade solicitante
+    // Volume na fila por unidade solicitante
     const mapaUnidades = new Map<string, number>();
-    for (const item of ativosNaFila) {
+    for (const item of naFila) {
       const unidade = item.unidadeSolicitante ?? 'Sem Unidade Vinculada';
       mapaUnidades.set(unidade, (mapaUnidades.get(unidade) ?? 0) + 1);
     }
@@ -147,31 +160,30 @@ export const useDashboardStore = defineStore('dashboard', () => {
       .map(([unidade, quantidade]) => ({ unidade, quantidade }))
       .sort((a, b) => b.quantidade - a.quantidade || a.unidade.localeCompare(b.unidade));
 
-    // Distribuição geográfica da fila ativa
+    // Distribuição geográfica da fila
     const mapaRegiao = new Map<RegiaoGeografica, number>();
-    for (const reg of ORDEM_REGIOES) {
-      mapaRegiao.set(reg, 0);
-    }
-    for (const item of ativosNaFila) {
+    for (const item of naFila) {
       mapaRegiao.set(item.regiaoGeografica, (mapaRegiao.get(item.regiaoGeografica) ?? 0) + 1);
     }
-    const totalAtivos = ativosNaFila.length;
-    const filaPorRegiao = ORDEM_REGIOES.map((regiao) => {
-      const quantidade = mapaRegiao.get(regiao) ?? 0;
-      const percentual = totalAtivos > 0 ? Math.round((quantidade / totalAtivos) * 100) : 0;
-      return {
-        regiao,
-        label: LABELS_REGIAO[regiao],
-        quantidade,
-        percentual,
-      };
-    });
 
     const agregado = !unidadeFiltro.value && periodoCarregado.value === periodoDias.value
       ? kpisApi.value
       : null;
     const examesPorCodigo = new Map(filaPorExame.map((item) => [item.codigoExame, item.exame]));
-    const regioesApi = new Map(agregado?.filaPorRegiao.map(({ regiao, quantidade }) => [regiao, quantidade]));
+    const regioes = agregado
+      ? new Map(agregado.filaPorRegiao.map(({ regiao, quantidade }) => [regiao, quantidade]))
+      : mapaRegiao;
+    // Percentuais sobre a soma das próprias regiões: o anel sempre fecha em 100%.
+    const totalRegioes = ORDEM_REGIOES.reduce((acc, regiao) => acc + (regioes.get(regiao) ?? 0), 0);
+    const filaPorRegiao = ORDEM_REGIOES.map((regiao) => {
+      const quantidade = regioes.get(regiao) ?? 0;
+      return {
+        regiao,
+        label: LABELS_REGIAO[regiao],
+        quantidade,
+        percentual: totalRegioes > 0 ? Math.round((quantidade / totalRegioes) * 100) : 0,
+      };
+    });
 
     return {
       totalNaFila: agregado?.totalNaFila ?? totalNaFila,
@@ -185,21 +197,18 @@ export const useDashboardStore = defineStore('dashboard', () => {
       naoEncontradasAghu,
       tempoMedioEsperaDias: agregado?.tempoMedioEsperaDias ?? tempoMedioEsperaDias,
       totalTfdFila,
-      filaPorExame: agregado?.filaPorExame.map(({ exame, quantidade }) => ({
-        codigoExame: exame,
-        exame: examesPorCodigo.get(exame) ?? exame,
-        quantidade,
-      })) ?? filaPorExame,
-      filaPorUnidade,
-      filaPorRegiao: agregado ? ORDEM_REGIOES.map((regiao) => {
-        const quantidade = regioesApi.get(regiao) ?? 0;
+      filaPorExame: agregado?.filaPorExame.map(({ exame, quantidade }) => {
+        const codigoExame = exame === 'NAO_INFORMADO' ? EXAME_PENDENTE : exame;
         return {
-          regiao,
-          label: LABELS_REGIAO[regiao],
+          codigoExame,
+          exame: codigoExame === EXAME_PENDENTE
+            ? NOME_EXAME_PENDENTE
+            : (examesPorCodigo.get(exame) ?? exame),
           quantidade,
-          percentual: agregado.totalNaFila ? Math.round(quantidade / agregado.totalNaFila * 100) : 0,
         };
-      }) : filaPorRegiao,
+      }) ?? filaPorExame,
+      filaPorUnidade,
+      filaPorRegiao,
     };
   });
 
@@ -220,14 +229,24 @@ export const useDashboardStore = defineStore('dashboard', () => {
       : { data_inicio: new Date(Date.now() - periodo * MS_DIA).toISOString() };
     atualizando.value = true;
     try {
+      // Os KPIs agregados exigem o grupo administrativo: buscados à parte para que um
+      // 403 não derrube a fila, que continua alimentando os indicadores locais.
       const [agregado, recortes] = await Promise.all([
-        api.get<IKpiDashboard>('/api/dashboard/kpis', { params }),
+        api.get<IKpiDashboard>('/api/dashboard/kpis', { params }).then(
+          ({ data }) => data,
+          (e: unknown) => {
+            if (axios.isAxiosError(e) && e.response?.status === 403) return null;
+            throw e;
+          },
+        ),
         Promise.all(RECORTES_FILA.map((filtros) => consultarFila(filtros))),
         importacoesStore.carregarHistorico(),
       ]);
       if (consulta !== consultaAtual) return;
-      kpisApi.value = agregado.data;
-      examesStore.itensEnriquecidos = recortes.flatMap(({ data }) => data);
+      kpisApi.value = agregado;
+      // Recortes se sobrepõem (ex.: SEM_RESPOSTA_24H vem no padrão e no próprio recorte).
+      const porId = new Map(recortes.flatMap(({ data }) => data).map((item) => [item.id, item]));
+      examesStore.itensEnriquecidos = [...porId.values()];
       periodoCarregado.value = periodo;
       ultimaAtualizacao.value = new Date().toISOString();
     } catch (e) {

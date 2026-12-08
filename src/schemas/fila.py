@@ -61,6 +61,7 @@ class ItemFila(_CamelModel):
     utiliza_tfd: bool
     unidade_solicitante: Optional[str] = None
     data_solicitacao: Optional[datetime] = None
+    entrada_fila_em: Optional[datetime] = None
     data_retorno_medico: Optional[date] = None
     status_higienizacao: StatusHigienizacao
     status_operacional: StatusOperacional
