@@ -36,6 +36,26 @@ class Permissao(StrEnum):
     DEVOLUCOES_ALTERAR_SITUACAO = "devolucoes:alterar_situacao"
     SEGURANCA_GERENCIAR = "seguranca:gerenciar"
     AUDITORIA_CONSULTAR = "auditoria:consultar"
+    MACROSCOPIA_REGISTRAR = "macroscopia:registrar"
+    MACROSCOPIA_CONCLUIR = "macroscopia:concluir"
+    MACROSCOPIA_SOLICITAR_REVISAO = "macroscopia:solicitar_revisao"
+    MACROSCOPIA_CORRIGIR_LAUDO = "macroscopia:corrigir_laudo"
+    MASCARAS_GERENCIAR = "mascaras:gerenciar"
+    PROCESSAMENTO_REGISTRAR = "processamento:registrar"
+    PROCESSAMENTO_CONCLUIR = "processamento:concluir"
+
+
+# Macro feita por técnicos (biópsias) e residentes, sob o staff (reunião SAP de 18/11).
+# A concessão ao perfil amplo de técnico (28/10) aguarda validação do SAP.
+# Correção do laudo: técnico da macro, residente e staff, com registro de quem, o quê e quando (04/12).
+_PERMISSOES_MACROSCOPIA = frozenset({
+    Permissao.MACROSCOPIA_REGISTRAR, Permissao.MACROSCOPIA_CONCLUIR, Permissao.MACROSCOPIA_CORRIGIR_LAUDO,
+})
+# Revisão da peça (HC4): pedida pela Microscopia (residente ou patologista) à Macroscopia.
+_REVISAO_PECA = frozenset({Permissao.MACROSCOPIA_SOLICITAR_REVISAO})
+# Processamento técnico (18/11): técnico de processamento. A concessão ao perfil amplo de
+# técnico e a quem conclui (só o técnico ou também a macro) aguardam validação do SAP.
+_PERMISSOES_PROCESSAMENTO = frozenset({Permissao.PROCESSAMENTO_REGISTRAR, Permissao.PROCESSAMENTO_CONCLUIR})
 
 
 # Atribuições de UC003/UC028, UC005-UC007, UC009, UC025-UC027 e UC033-UC034
@@ -48,24 +68,27 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                     Permissao.DEVOLUCOES_ALTERAR_SITUACAO}),
     Perfil.PROFISSIONAL_MACROSCOPIA: frozenset({Permissao.CASOS_CONSULTAR,
                                                 Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
-                                                Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+                                                Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA,
     Perfil.TECNICO_PROCESSAMENTO: frozenset({Permissao.CASOS_CONSULTAR,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
-                                             Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+                                             Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_PROCESSAMENTO,
     Perfil.TECNICO_IHQ: frozenset({Permissao.CASOS_CONSULTAR,
                                    Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                    Permissao.RECEPCAO_ACIONAR_PLANTAO}),
     Perfil.MEDICO_RESIDENTE: frozenset({Permissao.CASOS_CONSULTAR,
                                         Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
-                                        Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+                                        Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
     Perfil.PATOLOGISTA_PRECEPTOR: frozenset({Permissao.CASOS_CONSULTAR,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
-                                             Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+                                             Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
     # UC013/UC020 mencionam Citotécnico em processos futuros, mas as permissões
     # específicas continuam pendentes de validação SAP; somente consulta (UC003/028).
     Perfil.CITOTECNICO: frozenset({Permissao.CASOS_CONSULTAR}),
     Perfil.TECNICO_ARQUIVO: frozenset({Permissao.CASOS_CONSULTAR}),
+    # Máscaras: a coordenação do SAP cadastra (04/12: a gestão fica com a área de negócio);
+    # a extensão ao patologista (RF014) aguarda o SAP.
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
+                                                  Permissao.MASCARAS_GERENCIAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,
                                                   Permissao.DEVOLUCOES_CONSULTAR,
