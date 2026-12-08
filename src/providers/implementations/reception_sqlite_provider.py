@@ -20,11 +20,16 @@ from ...models.ap_reception import (
     ApSolicitacao,
 )
 from ..interfaces.reception_provider_interface import ReceptionProviderInterface
+from ...helpers.caso_etapa_helper import etapas_para_backfill
+from ...helpers.laudo_macroscopia_helper import registro_etapa
+from .caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 
 
 _RELACOES_CASO = {
     "solicitacao",
     "conferencia",
+    "etapas",
     "materiais",
     "ihqs",
     "casoOrigem",
@@ -34,6 +39,7 @@ _RELACOES_CASO = {
     "naoConformidades",
     "devolucoes",
     "historico",
+    "laudoMacroscopico",
 }
 
 
@@ -52,6 +58,10 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
 
     def __init__(self, session: AsyncSession):
         self.session = session
+        # Ocorrências de etapa vivem em `ap_casos_etapa`; o payload do caso não as guarda mais.
+        self.etapas = CasoEtapaSqliteProvider(session)
+        # Registros concluídos da Macroscopia entram em `registros` no formato RegistroEtapa.
+        self.macroscopia = MacroscopiaSqliteProvider(session)
 
     async def seed_demo_state(self, estado: dict[str, Any]) -> None:
         """Restaura idempotentemente a carga AP que já existia no mock do frontend."""
@@ -90,7 +100,8 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             numero = str(caso["numeroInterno"]).strip().upper()
             if await self.session.get(ApCaso, numero) is not None:
                 continue
-            await self.salvar_caso(caso)
+            # Mesma regra do backfill da migração: caso interrompido não entra em fila setorial.
+            await self.salvar_caso({**caso, "etapas": etapas_para_backfill(caso, caso["status"])})
             await self.adicionar_materiais(numero, caso.get("materiais", []))
             for ihq in caso.get("ihqs", []):
                 codigo_ihq = ihq["codigoInternoIhq"]
@@ -259,8 +270,13 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         registro.tipo_exame = payload["tipoExame"]
         registro.status = payload["status"]
         registro.data_entrada = payload["dataEntradaSap"]
-        registro.payload = _dump({key: value for key, value in payload.items() if key not in _RELACOES_CASO})
+        persistido = {key: value for key, value in payload.items() if key not in _RELACOES_CASO}
+        if "registros" in persistido:
+            # Os registros vindos de `ap_registros_macroscopia` são projeção; não voltam ao JSON.
+            persistido["registros"] = [item for item in persistido["registros"] if "registroMacroscopiaId" not in item]
+        registro.payload = _dump(persistido)
         await self.session.flush()
+        await self.etapas.registrar_etapas(numero, payload.get("etapas") or [])
 
     async def adicionar_conferencia(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Persiste uma conferência e retorna o identificador gerado."""
@@ -601,6 +617,8 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             data = _load(item.payload)
             data.update({"codigo": item.codigo, "filhos": []})
             materiais[item.codigo] = data
+        # Remoção lógica da clivagem (antes da conclusão da macro): o item some da árvore.
+        material_rows = [item for item in material_rows if not materiais[item.codigo].get("removidoEm")]
         raizes: list[dict[str, Any]] = []
         for item in material_rows:
             if item.codigo_pai and item.codigo_pai in materiais:
@@ -608,6 +626,19 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             else:
                 raizes.append(materiais[item.codigo])
         payload["materiais"] = raizes
+        payload["etapas"] = await self.etapas.listar_etapas(registro.numero_interno) or payload.get("etapas", [])
+        # Versões do laudo macroscópico (add-macroscopy-report), da 1 à vigente; cada registro
+        # exibe o texto da sua versão mais recente (corrigida, se houver correção).
+        laudos = await self.macroscopia.listar_laudos(registro.numero_interno)
+        texto_por_registro = {item["registroMacroscopiaId"]: item["texto"] for item in laudos}
+        payload["registros"] = [
+            *payload.get("registros", []),
+            *(
+                registro_etapa(item, texto_por_registro.get(item["id"]))
+                for item in await self.macroscopia.listar_concluidos(registro.numero_interno)
+            ),
+        ]
+        payload["laudoMacroscopico"] = laudos
 
         ihq_result = await self.session.execute(
             select(ApExameIhq).where(ApExameIhq.caso_numero == registro.numero_interno)

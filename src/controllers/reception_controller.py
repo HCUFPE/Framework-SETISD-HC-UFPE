@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
+from ..helpers.caso_etapa_helper import STATUS_ATIVOS, observacao_retorno
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 
 
@@ -45,6 +46,8 @@ TIPOS_NAO_CONFORMIDADE = {
     "OUTROS": "Outros",
 }
 STATUS_INELEGIVEIS_IHQ = {"DEVOLVIDO", "CANCELADO"}
+# Etapas cuja devolução regularizada reabre uma nova ocorrência (add-macroscopy-return-flow).
+ETAPAS_REABERTAS_COM_OCORRENCIA = {"MACROSCOPIA", "PROCESSAMENTO"}
 STATUS_IHQ_BLOQUEADOS_CANCELAMENTO = {"CANCELADA", "RESULTADO_REGISTRADO", "RETORNADA_MICROSCOPIA"}
 TIPOS_CASO_ORIGEM = {"HP", "CG", "CCV", "CO"}
 STATUS_CASO_BLOQUEADOS = {
@@ -263,6 +266,9 @@ class ReceptionController:
             if atual.get("casoNumero"):
                 estado_anterior = alteracao.get("statusCasoAnterior") or "DEVOLVIDO"
                 estado_atual = alteracao.get("statusCasoAtual") or "RECEBIDO"
+                etapa_reaberta = await self._reabrir_etapa_de_origem(atual, devolucao_id)
+                if etapa_reaberta:
+                    estado_atual = f"RECEBIDO, aguardando a {ETAPAS[etapa_reaberta]}"
                 await self.provider.adicionar_historico(
                     atual["casoNumero"],
                     _evento_historico(
@@ -293,6 +299,32 @@ class ReceptionController:
             },
         )
         return atual
+
+    async def _reabrir_etapa_de_origem(self, devolucao: dict[str, Any], devolucao_id: int) -> str | None:
+        """Devolução feita depois da Recepção volta com nova ocorrência da etapa de origem.
+
+        Só vale quando a ocorrência da etapa foi encerrada na devolução (a bancada a deixa
+        DISPENSADA); a reabertura na própria Recepção continua restaurando o status anterior
+        (add-macroscopy-return-flow, decisão 4).
+        """
+        etapa = (devolucao.get("naoConformidade") or {}).get("etapaCodigo")
+        if etapa not in ETAPAS_REABERTAS_COM_OCORRENCIA:
+            return None
+        numero = devolucao["casoNumero"]
+        caso = await self.provider.buscar_caso(numero)
+        etapas = (caso or {}).get("etapas") or []
+        if caso is None or any(item["etapa"] == etapa and item["status"] in STATUS_ATIVOS for item in etapas):
+            return None
+        agora = agora_iso()
+        caso["etapas"] = [*etapas, {
+            "etapa": etapa,
+            "sequencia": max((item["sequencia"] for item in etapas), default=0) + 1,
+            "status": "PENDENTE",
+            "observacao": observacao_retorno("RETORNO_DEVOLUCAO", f"devolução {devolucao_id} regularizada"),
+        }]
+        caso.update({"status": "RECEBIDO", "etapaAtual": etapa, "etapaAtualDesde": agora})
+        await self.provider.salvar_caso(caso)
+        return etapa
 
     async def ler_solicitacao(self, codigo: str) -> dict[str, Any]:
         """Classifica a solicitação inteira a partir do código, amostra ou chave de grupo."""
