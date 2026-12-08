@@ -7,10 +7,13 @@
 import { db, definirAghuDisponivel, reiniciarDb } from '../../mocks/ap/db';
 import { aghuServiceMock } from './mock/aghuServiceMock';
 import { casoServiceMock } from './mock/casoServiceMock';
+import { macroscopiaServiceMock } from './mock/macroscopiaServiceMock';
+import { mascaraServiceMock } from './mock/mascaraServiceMock';
 import { naoConformidadeServiceMock } from './mock/naoConformidadeServiceMock';
+import { processamentoServiceMock } from './mock/processamentoServiceMock';
 import { copia, latencia } from './mock/util';
-import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, naoConformidadeServiceHttp } from './http';
-import type { AghuService, AuditoriaService, CasoService, NaoConformidadeService } from './types';
+import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, macroscopiaServiceHttp, mascaraServiceHttp, naoConformidadeServiceHttp, processamentoServiceHttp } from './http';
+import type { AghuService, AuditoriaService, CasoService, MacroscopiaService, MascaraService, NaoConformidadeService, ProcessamentoService } from './types';
 
 export * from './types';
 
@@ -27,6 +30,9 @@ export const aghuService: AghuService = usarMockLocal ? aghuServiceMock : aghuSe
 export const casoService: CasoService = usarMockLocal ? casoServiceMock : casoServiceHttp;
 export const naoConformidadeService: NaoConformidadeService = usarMockLocal ? naoConformidadeServiceMock : naoConformidadeServiceHttp;
 export const auditoriaService: AuditoriaService = usarMockLocal ? auditoriaServiceMock : auditoriaServiceHttp;
+export const macroscopiaService: MacroscopiaService = usarMockLocal ? macroscopiaServiceMock : macroscopiaServiceHttp;
+export const mascaraService: MascaraService = usarMockLocal ? mascaraServiceMock : mascaraServiceHttp;
+export const processamentoService: ProcessamentoService = usarMockLocal ? processamentoServiceMock : processamentoServiceHttp;
 
 /**
  * Em desenvolvimento, expõe os serviços e controles do mock no console do navegador
@@ -38,6 +44,8 @@ if (usarMockLocal && typeof window !== 'undefined') {
     casoService,
     naoConformidadeService,
     auditoriaService,
+    macroscopiaService,
+    processamentoService,
     aghuDisponivel: definirAghuDisponivel,
     reiniciar: reiniciarDb,
   };

@@ -16,7 +16,16 @@ import type {
   SolicitacaoAghu,
   VincularIhqInput,
 } from '../../types/ap';
-import { ServiceError, type AghuService, type AuditoriaService, type CasoService, type NaoConformidadeService } from './types';
+import {
+  ServiceError,
+  type AghuService,
+  type AuditoriaService,
+  type CasoService,
+  type MacroscopiaService,
+  type MascaraService,
+  type NaoConformidadeService,
+  type ProcessamentoService,
+} from './types';
 
 async function requisicao<T>(operacao: () => Promise<AxiosResponse<T>>): Promise<T> {
   try {
@@ -101,3 +110,45 @@ export type {
   ResultadoBuscaCasos,
   SolicitacaoAghu,
 };
+
+/** Bancada de Macroscopia; o responsável vem do token no backend e nunca é enviado. */
+export const macroscopiaServiceHttp: MacroscopiaService = {
+  listarFila: (situacao = 'TODAS') => requisicao(() => api.get('/api/ap/macroscopia/fila', { params: { situacao } })),
+  registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/macroscopia/chegadas', { codigo })),
+  obterBancada: (numeroInterno) =>
+    requisicao(() => api.get('/api/ap/macroscopia/registro', { params: { numero: numeroInterno } })),
+  salvarRascunho: (input) => requisicao(() => api.put('/api/ap/macroscopia/registro', input)),
+  concluir: (input) => requisicao(() => api.post('/api/ap/macroscopia/conclusao', input)),
+  criarCassete: (input) => requisicao(() => api.post('/api/ap/macroscopia/cassetes', input)),
+  alterarCassete: (input) => requisicao(() => api.put('/api/ap/macroscopia/cassetes', input)),
+  removerCassete: (numeroInterno, codigo) =>
+    requisicao(() => api.delete('/api/ap/macroscopia/cassetes', { params: { numero: numeroInterno, codigo } })),
+  umCassetePorAmostra: (numeroInterno) =>
+    requisicao(() => api.post('/api/ap/macroscopia/cassetes/por-amostra', { numeroInterno })),
+  registrarNaoConformidade: (input) => requisicao(() => api.post('/api/ap/macroscopia/nao-conformidades', input)),
+  corrigirLaudo: (input) => requisicao(() => api.post('/api/ap/macroscopia/laudo/versoes', input)),
+};
+
+/** O número interno tem barra: vai no corpo ou na query, nunca no caminho. */
+export const processamentoServiceHttp: ProcessamentoService = {
+  listarFila: (situacao = 'TODAS') => requisicao(() => api.get('/api/ap/processamento/fila', { params: { situacao } })),
+  registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/processamento/chegadas', { codigo })),
+  obterBancada: (numeroInterno) =>
+    requisicao(() => api.get('/api/ap/processamento/bancada', { params: { numero: numeroInterno } })),
+  gerarLaminasSugeridas: (numeroInterno) =>
+    requisicao(() => api.post('/api/ap/processamento/laminas/sugeridas', { numeroInterno })),
+  criarLamina: (input) => requisicao(() => api.post('/api/ap/processamento/laminas', input)),
+  removerLamina: (numeroInterno, codigo) =>
+    requisicao(() => api.delete('/api/ap/processamento/laminas', { params: { numero: numeroInterno, codigo } })),
+  concluir: (numeroInterno) => requisicao(() => api.post('/api/ap/processamento/conclusao', { numeroInterno })),
+};
+
+/** Cadastro de máscaras (`mascaras:gerenciar`) e máscaras ativas da bancada (`macroscopia:registrar`). */
+export const mascaraServiceHttp: MascaraService = {
+  listar: () => requisicao(() => api.get('/api/ap/mascaras')),
+  listarAtivas: () => requisicao(() => api.get('/api/ap/macroscopia/mascaras')),
+  criar: (input) => requisicao(() => api.post('/api/ap/mascaras', input)),
+  atualizar: (id, input) => requisicao(() => api.put(`/api/ap/mascaras/${id}`, input)),
+  alterarSituacao: (id, ativo) => requisicao(() => api.patch(`/api/ap/mascaras/${id}/situacao`, { ativo })),
+};
+

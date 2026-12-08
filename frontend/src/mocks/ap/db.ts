@@ -23,7 +23,7 @@ function criarCargaVazia(): MockDb {
     devolucoes: [],
     auditoria: [],
     aghuDisponivel: true,
-    sequencias: { historico: 0, conferencia: 0, naoConformidade: 0, devolucao: 0, auditoria: 0 },
+    sequencias: { historico: 0, conferencia: 0, naoConformidade: 0, devolucao: 0, auditoria: 0, laudoMacroscopico: 0 },
   };
 }
 
