@@ -74,7 +74,11 @@ const etapas = computed(() => {
   const fluxo = fluxoDoCaso(caso.tipoExame, caso.ihqs.length > 0);
   const atual = caso.etapaAtual === null ? fluxo.length : fluxo.indexOf(caso.etapaAtual);
   const interrompido = caso.status === 'DEVOLVIDO' || caso.status === 'CANCELADO';
-  const aguardando = caso.status === 'RECEBIDO' || caso.status === 'LAUDO_CONCLUIDO';
+  // A ocorrência ativa da etapa (`caso_etapa`) diz se o material já chegou; sem ela, vale o status do caso.
+  const ocorrencia = [...(caso.etapas ?? [])].reverse().find((etapa) => etapa.etapa === caso.etapaAtual);
+  const aguardando = ocorrencia
+    ? ocorrencia.status === 'PENDENTE'
+    : caso.status === 'RECEBIDO' || caso.status === 'LAUDO_CONCLUIDO';
 
   return fluxo.map((codigo: EtapaCodigo, i): { codigo: EtapaCodigo; estado: Estado; detalhe?: string } => {
     if (i < atual) return { codigo, estado: 'concluida' };
