@@ -1,0 +1,5 @@
+- [x] 1.1 Estender a não conformidade para a origem `MACROSCOPIA`, os motivos de bancada (texto livre só em “Outros”) e os dois desfechos. Verificar que “Devolver” deixa o caso `DEVOLVIDO`, que “Cancelar exame” deixa o caso `CANCELADO`, que a ocorrência fica `DISPENSADA` com a observação certa e que a auditoria guarda a resposta sobre o AGHU.
+- [x] 1.2 Implementar a regularização com nova ocorrência de Macroscopia, só para casos devolvidos depois da Recepção. Verificar que o registro e o laudo anteriores ficam preservados, que não há restauração silenciosa de status, que o `FLUXO_REABERTO` continua registrado e que os testes de reabertura da Recepção continuam passando.
+- [x] 1.3 Receber o retorno para revisão da peça (contrato com a Dupla C) e exibir os selos de retorno técnico e por erro na fila. Verificar o novo registro.
+- [x] 1.4 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
+- [x] 1.5 Conferir no navegador (07/12): devolução pela bancada, regularização pela Recepção e selo “Regularizado após devolução” na fila.
