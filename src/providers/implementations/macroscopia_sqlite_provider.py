@@ -1,6 +1,7 @@
 """Provider SQLAlchemy assíncrono dos registros de macroscopia e dos cassetes da clivagem."""
 
 import json
+import re
 from typing import Any
 
 from sqlalchemy import select, update
@@ -39,9 +40,26 @@ def _colunas(dados: dict[str, Any]) -> dict[str, Any]:
     return valores
 
 
+# Blocos anteriores ao M5 (carga de demonstração da Recepção) usam rótulos como "Bloco A".
+_ROTULO_BLOCO_LEGADO = re.compile(r"^BLOCO\s+(?P<rotulo>[A-Z]+\d*)$", re.IGNORECASE)
+
+
 def _cassete(item: ApItemMaterial) -> dict[str, Any]:
-    """Item `BLOCO` no formato da bancada: código, amostra de origem e campos da clivagem."""
-    return {**json.loads(item.payload), "codigo": item.codigo, "codigoAmostra": item.codigo_pai}
+    """Item `BLOCO` no formato da bancada: código, amostra de origem e campos da clivagem.
+
+    Blocos gravados antes da clivagem do M5 não têm fragmentos nem colorações; os campos
+    recebem valores neutros para que as bancadas não quebrem ao exibi-los.
+    """
+    dados = json.loads(item.payload)
+    legado = _ROTULO_BLOCO_LEGADO.match(str(dados.get("rotulo") or ""))
+    if legado:
+        dados["rotulo"] = legado.group("rotulo").upper()
+    dados.setdefault("quantidadeFragmentos", None)
+    dados.setdefault("fragmentosVarios", False)
+    dados.setdefault("descricao", None)
+    dados.setdefault("coloracoesEspeciais", [])
+    dados.setdefault("ocorrenciaMacroscopiaId", None)
+    return {**dados, "codigo": item.codigo, "codigoAmostra": item.codigo_pai}
 
 
 def _payload(registro: ApRegistroMacroscopia) -> dict[str, Any]:
