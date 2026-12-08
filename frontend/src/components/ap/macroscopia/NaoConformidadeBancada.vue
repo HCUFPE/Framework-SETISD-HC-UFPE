@@ -34,7 +34,8 @@
         </template>
         <template v-else>
           <strong>Devolver à Recepção (mesma solicitação).</strong> A Recepção cancela o recebimento no AGHU e, quando a amostra
-          voltar, regulariza o caso, que retorna à fila da Macroscopia.
+          voltar, regulariza o caso, que retorna à fila da Macroscopia. Como a amostra será nova, os cassetes registrados agora
+          são descartados e a próxima macroscopia começa do zero.
         </template>
       </Alert>
       <Alert v-if="erro" variant="danger">{{ erro }}</Alert>

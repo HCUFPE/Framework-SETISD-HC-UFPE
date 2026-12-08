@@ -442,6 +442,21 @@ class MacroscopiaController(EtapaSetorController):
         await _auditar(self.session, usuario, ip, "MACROSCOPIA_CASSETE_REMOVIDO", f"item_material:{anterior['codigo']}", anterior, gravado)
         return {"cassetes": await self._cassetes(caso["numeroInterno"])}
 
+    async def _descartar_cassetes_da_ocorrencia(
+        self, numero: str, ocorrencia: dict[str, Any], usuario: dict[str, Any], ip: str | None, agora: str
+    ) -> list[str]:
+        """Remoção lógica dos cassetes da ocorrência devolvida (sem DELETE físico, 06-arquitetura.md)."""
+        registros, responsavel, rotulos = self._exigir_registros(), responsavel_autenticado(usuario), []
+        for anterior in await self._cassetes(numero):
+            if anterior.get("ocorrenciaMacroscopiaId") != ocorrencia["id"]:
+                continue
+            dados = {chave: valor for chave, valor in anterior.items() if chave not in ("codigo", "codigoAmostra")}
+            dados.update({"removidoPor": responsavel, "removidoEm": agora, "motivoRemocao": "DEVOLVIDA_RECEPCAO"})
+            gravado = await registros.atualizar_cassete(anterior["codigo"], dados)
+            await _auditar(self.session, usuario, ip, "MACROSCOPIA_CASSETE_REMOVIDO", f"item_material:{anterior['codigo']}", anterior, gravado)
+            rotulos.append(anterior["rotulo"])
+        return rotulos
+
     async def um_cassete_por_amostra(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Atalho: um cassete para cada amostra que ainda não tem, com letras em sequência."""
         caso, ocorrencia, cassetes = await self._clivagem_editavel(numero)
@@ -479,6 +494,8 @@ class MacroscopiaController(EtapaSetorController):
         Se a macro ainda não salvou no AGHU, o caso é devolvido à Recepção com a mesma
         solicitação; se já salvou, o exame é cancelado e a Recepção abre nova solicitação.
         Nos dois casos a ocorrência fica DISPENSADA e o rascunho ou registro é preservado.
+        Na devolução, a amostra que volta é nova (decisão de 08/12): os cassetes desta
+        ocorrência são removidos logicamente, e a nova macroscopia recomeça na letra A.
         """
         caso = await self._caso_existente(entrada["numeroInterno"])
         numero = caso["numeroInterno"]
@@ -528,7 +545,7 @@ class MacroscopiaController(EtapaSetorController):
             "desfecho": desfecho,
             "macroSalvaNoAghu": cancelar,
         })
-        devolucao = None
+        devolucao, cassetes_descartados = None, []
         if cancelar:
             caso["status"] = "CANCELADO"
             caso["cancelamento"] = {
@@ -551,6 +568,7 @@ class MacroscopiaController(EtapaSetorController):
                 "rejeicaoNaRecepcao": False,
             })
             caso["status"] = "DEVOLVIDO"
+            cassetes_descartados = await self._descartar_cassetes_da_ocorrencia(numero, ocorrencia, usuario, ip, agora)
         await self.casos.salvar_caso(caso)
         await self.casos.adicionar_historico(numero, _evento_historico(
             responsavel, "NAO_CONFORMIDADE", "Não conformidade registrada",
@@ -566,7 +584,8 @@ class MacroscopiaController(EtapaSetorController):
         else:
             await self.casos.adicionar_historico(numero, _evento_historico(
                 responsavel, "DEVOLUCAO", "Devolvido à Recepção",
-                "A macro ainda não havia salvo no AGHU: a Recepção cancela o recebimento e regulariza com a mesma solicitação.",
+                "A macro ainda não havia salvo no AGHU: a Recepção cancela o recebimento e regulariza com a mesma solicitação."
+                + (f" Cassetes descartados: {', '.join(cassetes_descartados)}." if cassetes_descartados else ""),
                 setor=SETOR_MACROSCOPIA, ocorrido_em=agora,
             ))
         await _auditar(

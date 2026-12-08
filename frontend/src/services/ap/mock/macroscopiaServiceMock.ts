@@ -472,8 +472,13 @@ export const macroscopiaServiceMock: MacroscopiaService = {
         solicitacaoCodigo: caso.solicitacao.codigoSolicitacao, unidadeOrigem: caso.solicitacao.unidade, devolvidoPor: usuario,
         novaAmostraSolicitada: true, situacao: 'AGUARDANDO_NOVA_AMOSTRA', devolvidaEm: agora,
       });
+      // A amostra que volta é nova (decisão de 08/12): os cassetes desta ocorrência são descartados.
+      const descartados = (cassetesPorCaso.get(numero) ?? [])
+        .filter((item) => !item.removidoEm && item.ocorrenciaMacroscopiaId === ocorrencia.sequencia);
+      descartados.forEach((item) => { item.removidoEm = agora; });
       registrarHistorico(caso, usuario, 'Macroscopia', 'DEVOLUCAO', 'Devolvido à Recepção',
-        'A macro ainda não havia salvo no AGHU: a Recepção cancela o recebimento e regulariza com a mesma solicitação.');
+        'A macro ainda não havia salvo no AGHU: a Recepção cancela o recebimento e regulariza com a mesma solicitação.'
+        + (descartados.length ? ` Cassetes descartados: ${descartados.map((item) => item.rotulo).join(', ')}.` : ''));
     }
     registrarAuditoria(usuario, 'MACROSCOPIA_NAO_CONFORMIDADE', `caso_ap:${numero}`, null, { status: caso.status, desfecho: cancelar ? 'CANCELAR_EXAME' : 'DEVOLVER_RECEPCAO' });
     return { desfecho: cancelar ? 'CANCELAR_EXAME' : 'DEVOLVER_RECEPCAO', caso: montarCaso(caso) };
