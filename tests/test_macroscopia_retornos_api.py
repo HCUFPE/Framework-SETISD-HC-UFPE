@@ -197,3 +197,13 @@ def test_revisao_exige_caso_na_microscopia_e_motivo(client):
     cabecalho = token(client, "residente")
     assert client.post(REVISAO, headers=cabecalho, json={"numeroInterno": numero, "motivo": "x"}).status_code == 409
     assert client.post(REVISAO, headers=cabecalho, json={"numeroInterno": numero, "motivo": ""}).status_code == 400
+
+
+def test_com_laudo_ja_registrado_a_nao_conformidade_so_cancela(client):
+    """Revisão da peça: a macro já foi concluída (D1), então devolver a mesma solicitação não cabe (18/11)."""
+    numero = na_microscopia(client)
+    client.post(REVISAO, headers=token(client, "patologista"), json={"numeroInterno": numero, "motivo": "Rever margem"})
+    client.post("/api/ap/macroscopia/chegadas", headers=token(client, "macroscopia"), json={"codigo": numero})
+    devolver = nao_conformidade(client, numero, salvou=False)
+    assert devolver.status_code == 422 and "só pode cancelar" in devolver.json()["detail"]
+    assert nao_conformidade(client, numero, salvou=True).json()["desfecho"] == "CANCELAR_EXAME"
