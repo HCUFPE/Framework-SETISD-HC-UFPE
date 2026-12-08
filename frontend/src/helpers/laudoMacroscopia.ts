@@ -41,11 +41,11 @@ export function resumoClivagemAmostra(
   return justificativa ? `Sem cassete: ${JUSTIFICATIVAS_SEM_CASSETE[justificativa]}.` : null;
 }
 
-/** `3 cassetes · 5 fragmentos`, ou `≥ 5 + vários` quando algum cassete tem “Vários” (nunca inventa número). */
+/** `3 cassetes · 5 fragmentos`, ou `5 fragmentos + vários` quando algum cassete tem “Vários” (nunca inventa número). */
 export function totaisClivagem(cassetes: Pick<CasseteResumo, 'quantidadeFragmentos' | 'fragmentosVarios'>[]): string {
   const contados = cassetes.filter((c) => !c.fragmentosVarios).reduce((soma, c) => soma + (c.quantidadeFragmentos ?? 0), 0);
   const varios = cassetes.some((c) => c.fragmentosVarios);
-  const fragmentos = varios ? (contados ? `≥ ${contados} + vários` : 'vários') : `${contados} fragmento${contados !== 1 ? 's' : ''}`;
+  const fragmentos = varios ? (contados ? `${contados} fragmento${contados !== 1 ? 's' : ''} + vários` : 'vários') : `${contados} fragmento${contados !== 1 ? 's' : ''}`;
   return `${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''} · ${fragmentos}`;
 }
 

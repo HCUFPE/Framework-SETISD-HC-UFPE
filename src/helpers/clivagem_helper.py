@@ -98,11 +98,11 @@ def resumo_clivagem_amostra(amostra: dict[str, Any]) -> str | None:
 
 
 def totais_clivagem(cassetes: list[dict[str, Any]]) -> str:
-    """`3 cassetes · 5 fragmentos`, ou `≥ 5 + vários` quando algum cassete tem “Vários” (nunca inventa número)."""
+    """`3 cassetes · 5 fragmentos`, ou `5 fragmentos + vários` quando algum cassete tem “Vários” (nunca inventa número)."""
     contados = sum(item.get("quantidadeFragmentos") or 0 for item in cassetes if not item.get("fragmentosVarios"))
     varios = any(item.get("fragmentosVarios") for item in cassetes)
     if varios:
-        fragmentos = f"≥ {contados} + vários" if contados else "vários"
+        fragmentos = f"{contados} fragmento{'s' if contados != 1 else ''} + vários" if contados else "vários"
     else:
         fragmentos = f"{contados} fragmento{'s' if contados != 1 else ''}"
     return f"{len(cassetes)} cassete{'s' if len(cassetes) != 1 else ''} · {fragmentos}"
