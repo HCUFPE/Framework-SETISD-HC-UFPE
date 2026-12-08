@@ -127,3 +127,10 @@ def test_banco_de_desenvolvimento_recebe_versao_1_dos_registros_concluidos(clien
     assert asyncio.run(sincronizar()) == 0
     [versao] = laudos(client, numero)
     assert versao["versao"] == 1 and versao["status"] == "CONCLUIDO"
+
+
+def test_correcao_com_lacuna_de_mascara_pendente_e_recusada(client):
+    numero = no_processamento(client)
+    resposta = corrigir(client, numero, texto=f"{numero}\n\nFragmento medindo {{{{tamanho}}}}.")
+    assert resposta.status_code == 422 and "lacunas" in resposta.json()["detail"]
+    assert [item["versao"] for item in laudos(client, numero)] == [1]
