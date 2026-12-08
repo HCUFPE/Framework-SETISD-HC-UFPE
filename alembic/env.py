@@ -38,6 +38,10 @@ from src.models.ap_reception import (  # noqa: F401
     ApNaoConformidade,
     ApSolicitacao,
 )
+from src.models.ap_caso_etapa import ApCasoEtapa  # noqa: F401
+from src.models.ap_registro_macroscopia import ApRegistroMacroscopia  # noqa: F401
+from src.models.ap_registro_diagnostico import ApRegistroDiagnostico  # noqa: F401
+from src.models.ap_mascara_texto import ApMascaraTexto  # noqa: F401
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,
