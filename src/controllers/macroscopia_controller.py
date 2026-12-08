@@ -304,7 +304,8 @@ class MacroscopiaController(EtapaSetorController):
         await self.casos.salvar_caso(caso)
         await self.casos.adicionar_historico(numero, _evento_historico(
             responsavel, "MACROSCOPIA_CONCLUIDA", "Macroscopia concluída",
-            f"Laudo da macroscopia registrado ({len(dados['descricoesAmostras'])} amostra(s), {len(cassetes)} cassete(s)). "
+            f"Laudo da macroscopia registrado ({len(dados['descricoesAmostras'])} amostra{'s' if len(dados['descricoesAmostras']) != 1 else ''}, "
+            f"{len(cassetes)} cassete{'s' if len(cassetes) != 1 else ''}). "
             f"Encaminhado para {ETAPAS[destino]}.",
             setor=SETOR_MACROSCOPIA, ocorrido_em=agora,
         ))

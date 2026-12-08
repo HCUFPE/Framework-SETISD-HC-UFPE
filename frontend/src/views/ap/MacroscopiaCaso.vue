@@ -432,7 +432,7 @@ function validarConclusao(): boolean {
         return [[amostra.codigoAmostra, `Registre ao menos um cassete da a${rotuloAmostra(amostra).slice(1)} ou justifique a ausência.`]];
       }
       const semFragmentos = cassetes.filter((c) => !c.fragmentosVarios && !c.quantidadeFragmentos).map((c) => c.rotulo);
-      return semFragmentos.length ? [[amostra.codigoAmostra, `Informe os fragmentos do(s) cassete(s) ${semFragmentos.join(', ')}.`]] : [];
+      return semFragmentos.length ? [[amostra.codigoAmostra, `Informe os fragmentos ${semFragmentos.length === 1 ? 'do cassete' : 'dos cassetes'} ${semFragmentos.join(', ')}.`]] : [];
     }),
   );
   return resultado.success && Object.keys(erros.amostras).length === 0 && Object.keys(erros.clivagem).length === 0;

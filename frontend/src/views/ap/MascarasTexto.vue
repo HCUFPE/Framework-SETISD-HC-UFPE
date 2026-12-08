@@ -29,7 +29,7 @@
               {{ item.nome }}
               <Badge v-if="!item.ativo" size="sm" class="ml-2">Desativada</Badge>
             </p>
-            <p class="text-sm text-gray-600">{{ item.tipoMaterial }} · {{ item.lacunas.length }} lacuna(s)</p>
+            <p class="text-sm text-gray-600">{{ item.tipoMaterial }} · {{ item.lacunas.length }} {{ item.lacunas.length === 1 ? 'lacuna' : 'lacunas' }}</p>
             <p class="mt-1 line-clamp-2 text-sm text-gray-500">{{ item.texto }}</p>
             <p class="mt-1 text-xs text-gray-400">Alterada por {{ item.atualizadoPor.nome }} · {{ formatarDataHora(item.atualizadoEm) }}</p>
           </div>

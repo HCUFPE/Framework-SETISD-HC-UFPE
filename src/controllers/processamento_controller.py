@@ -243,7 +243,8 @@ class ProcessamentoController(EtapaSetorController):
         await self.casos.salvar_caso(caso)
         await self.casos.adicionar_historico(numero, _evento_historico(
             responsavel, "PROCESSAMENTO_CONCLUIDO", "Processamento concluído",
-            f"{len(laminas)} lâmina(s) de {len(cassetes)} cassete(s). Encaminhado para {ETAPAS[destino]}.",
+            f"{len(laminas)} lâmina{'s' if len(laminas) != 1 else ''} de {len(cassetes)} cassete{'s' if len(cassetes) != 1 else ''}. "
+            f"Encaminhado para {ETAPAS[destino]}.",
             setor=SETOR_PROCESSAMENTO, ocorrido_em=agora,
         ))
         await _auditar(

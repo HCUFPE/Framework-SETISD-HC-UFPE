@@ -390,7 +390,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
       ],
     });
     registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_CONCLUIDA', 'Macroscopia concluída',
-      `Laudo da macroscopia registrado (${amostras.length} amostra(s), ${cassetes.length} cassete(s)). Encaminhado para ${ETAPAS.PROCESSAMENTO}.`);
+      `Laudo da macroscopia registrado (${amostras.length} ${amostras.length === 1 ? 'amostra' : 'amostras'}, ${cassetes.length} ${cassetes.length === 1 ? 'cassete' : 'cassetes'}). Encaminhado para ${ETAPAS.PROCESSAMENTO}.`);
     registrarAuditoria(usuario, 'MACROSCOPIA_CONCLUIDA', `caso_ap:${caso.numeroInterno}`, null, { versao: registro.versao });
     return bancada(caso);
   },

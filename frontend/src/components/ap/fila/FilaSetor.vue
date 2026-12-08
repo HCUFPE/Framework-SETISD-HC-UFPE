@@ -33,7 +33,7 @@
           <label :for="`${prefixo}-situacao`" class="form-label">Situação</label>
           <SelectBusca :id="`${prefixo}-situacao`" v-model="situacaoSelecionada" :opcoes="opcoesSituacao" rotulo="Situação" />
         </div>
-        <p class="ml-auto self-center text-sm text-gray-500" aria-live="polite">{{ itens.length }} caso(s)</p>
+        <p class="ml-auto self-center text-sm text-gray-500" aria-live="polite">{{ itens.length }} {{ itens.length === 1 ? 'caso' : 'casos' }}</p>
       </div>
 
       <div class="mt-4">
@@ -66,7 +66,7 @@
           <template #cell-material="{ item }">
             <span class="block">{{ item.procedimento || 'Procedimento não informado' }}</span>
             <span class="block max-w-xs text-xs text-gray-500">
-              {{ item.quantidadeAmostras }} amostra(s){{ item.materiais.length ? ` · ${item.materiais.join('; ')}` : '' }}
+              {{ item.quantidadeAmostras }} {{ item.quantidadeAmostras === 1 ? 'amostra' : 'amostras' }}{{ item.materiais.length ? ` · ${item.materiais.join('; ')}` : '' }}
             </span>
           </template>
           <template #cell-solicitacao="{ item }">

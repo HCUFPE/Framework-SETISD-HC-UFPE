@@ -218,7 +218,7 @@ export const processamentoServiceMock: ProcessamentoService = {
       ],
     });
     registrarHistorico(caso, usuario, 'Processamento', 'PROCESSAMENTO_CONCLUIDO', 'Processamento concluído',
-      `${laminas.length} lâmina(s) de ${cassetes.length} cassete(s). Encaminhado para Microscopia.`);
+      `${laminas.length} ${laminas.length === 1 ? 'lâmina' : 'lâminas'} de ${cassetes.length} ${cassetes.length === 1 ? 'cassete' : 'cassetes'}. Encaminhado para Microscopia.`);
     registrarAuditoria(usuario, 'PROCESSAMENTO_CONCLUIDO', `caso_ap:${caso.numeroInterno}`, null, { status: caso.status, etapaAtual: caso.etapaAtual });
     return bancada(caso);
   },
