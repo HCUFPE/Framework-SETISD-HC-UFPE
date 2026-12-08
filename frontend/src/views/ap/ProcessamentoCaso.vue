@@ -47,7 +47,10 @@
         <p class="text-sm text-gray-500">
           Sugestão: uma H&amp;E por cassete e uma lâmina a mais para cada coloração especial anotada na macro.
         </p>
-        <p v-if="!bancada.cassetes.length" class="mt-3 text-sm text-gray-600">O caso não tem cassetes registrados na Macroscopia.</p>
+        <Alert v-if="!bancada.cassetes.length" variant="warning" class="mt-3">
+          O caso não tem cassetes registrados na Macroscopia, então não há lâminas a gerar e o processamento não pode ser concluído.
+          Confira o registro da macroscopia do caso.
+        </Alert>
 
         <section v-for="cassete in bancada.cassetes" :key="cassete.codigo" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
                  :aria-labelledby="`proc-cassete-${idDe(cassete.codigo)}`">
@@ -88,7 +91,8 @@
       <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
 
       <div v-if="bancada.editavel" class="flex justify-end">
-        <Button v-if="authStore.hasPermission('processamento:concluir')" :loading="ocupado === 'conclusao'" @click="concluir">
+        <Button v-if="authStore.hasPermission('processamento:concluir')" :loading="ocupado === 'conclusao'"
+                :disabled="!bancada.cassetes.length" @click="concluir">
           Concluir e encaminhar à Microscopia
         </Button>
       </div>
