@@ -51,7 +51,7 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
   - amostra sem cassete exige justificativa (material todo em fixador ou insuficiente).
 - **Texto do laudo:** gerado a partir das descrições, com o número interno no topo e um parágrafo por amostra, e editável antes de concluir. A conclusão é recusada se houver lacuna de máscara pendente.
 - **Depois de concluir:**
-  - mostra o laudo vigente, com “Copiar texto” e “Imprimir/PDF” (o sistema não grava no AGHU);
+  - mostra o laudo vigente, com “Copiar texto” e “Imprimir/PDF” (o laudo fica guardado no sistema; não é transcrito no AGHU);
   - “Corrigir laudo”, com `macroscopia:corrigir_laudo` (`POST /api/ap/macroscopia/laudo/versoes`, com texto, motivo e a versão vigente lida);
   - o histórico de versões mostra as diferenças por linha (`HistoricoLaudoMacroscopico.vue`).
 - **Não conformidade (`NaoConformidadeBancada.vue`):**

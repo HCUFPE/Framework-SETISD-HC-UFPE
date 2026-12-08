@@ -14,7 +14,7 @@
 * **H&E (hematoxilina e eosina)**: coloração de rotina, feita em todo cassete. Por isso não precisa ser marcada.
 * **“Idem”**: no AGHU, o texto da macroscopia vai na 1ª amostra do exame, e as demais recebem “idem”.
 * **Lâmina**: preparado para a microscopia a partir de um cassete, identificado pelo rótulo `A.1` e pela coloração.
-* **Laudo macroscópico**: texto da macroscopia, com o número interno no topo e um parágrafo por amostra. Vai para o AGHU por cópia ou PDF e fica versionado no sistema: cada correção gera uma nova versão com motivo, e a anterior fica como substituída. O AGHU é a fonte oficial.
+* **Laudo macroscópico**: texto da macroscopia, com o número interno no topo e um parágrafo por amostra. Fica guardado e versionado no sistema, sem transcrição no AGHU: cada correção gera uma nova versão com motivo, e a anterior fica como substituída. Pode ser copiado ou impresso em PDF.
 * **Máscara de texto**: texto pré-preenchido por tipo de material, cadastrado pela coordenação, com lacunas para medidas e escolhas. É aplicado como cópia editável na descrição da amostra.
 * **Ocorrência de etapa**: cada passagem de um caso por uma etapa do fluxo (Recepção, Macroscopia, Processamento…), com início, fim, responsáveis e situação. Um retorno abre uma nova ocorrência.
 * **Retorno técnico / retorno por erro**: o retorno técnico volta a uma etapa anterior para refazer algo, como a revisão da peça pedida pela Microscopia. O retorno por erro decorre de não conformidade, como peça faltante, e passa pela devolução à Recepção.

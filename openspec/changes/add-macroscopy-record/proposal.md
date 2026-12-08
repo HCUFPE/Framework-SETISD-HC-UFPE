@@ -36,7 +36,7 @@ Requisitos atendidos:
   - fecha a ocorrência `MACROSCOPIA` como `CONCLUIDA`;
   - cria a ocorrência `PROCESSAMENTO` como `PENDENTE` e atualiza o caso (`etapaAtual = "PROCESSAMENTO"`, `status = "EM_PROCESSAMENTO"`);
   - registra o evento `MACROSCOPIA_CONCLUIDA` e a auditoria com os valores anterior e posterior.
-- **Copiar e imprimir.** Botões “Copiar texto” (texto consolidado, pronto para colar na 1ª amostra do AGHU) e “Imprimir/PDF” (impressão do navegador, com cabeçalho do caso e nome do responsável). O PDF também serve para anexar no AGHU (“incluir documento”), opção citada em 04/12. Nada é gravado no AGHU (HC5 RNF003).
+- **Copiar e imprimir.** Botões “Copiar texto” (texto consolidado) e “Imprimir/PDF” (impressão do navegador, com cabeçalho do caso e nome do responsável), exigidos pelo HC5 (RF016). Pela decisão D1 de 08/12, o laudo fica guardado no sistema e não precisa ser transcrito no AGHU. Nada é gravado no AGHU (HC5 RNF003).
 - **Tela `MacroscopiaCaso.vue`** (`/macroscopia/:numero`):
   - mostra, só para leitura, os dados da solicitação vindos do AGHU;
   - mostra **um bloco por amostra**, com o número e a descrição do material do AGHU ao lado do campo de descrição macroscópica, para evitar a troca de amostras;

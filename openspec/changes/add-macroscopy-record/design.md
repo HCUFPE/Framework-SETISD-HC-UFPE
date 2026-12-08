@@ -9,7 +9,7 @@ A chegada na bancada já cria a ocorrência `EM_ANDAMENTO` (change `add-macrosco
 - Substituir as colunas de macroscopia da planilha HC2 por um registro estruturado.
 - Registrar a macro amostra por amostra, para a conferência na Microscopia.
 - Impedir a conclusão incompleta e permitir rascunho.
-- Entregar o texto do laudo pronto para o AGHU (cópia e PDF).
+- Guardar o laudo no sistema e oferecer cópia e PDF (RF016).
 - Encaminhar automaticamente ao Processamento.
 
 **Non-Goals:**
@@ -23,12 +23,12 @@ A chegada na bancada já cria a ocorrência `EM_ANDAMENTO` (change `add-macrosco
 ## Decisions
 
 1. **Um registro por ocorrência de etapa.** Uma nova passagem pela Macroscopia, como a revisão da peça pedida pela Microscopia, cria um novo registro vinculado à nova ocorrência. O registro anterior concluído é imutável.
-2. **Descrição por amostra, texto consolidado na conclusão.** O sistema guarda a descrição de cada amostra separadamente (para a Microscopia) e gera o texto único que vai para a 1ª amostra do AGHU. O texto consolidado confirmado é gravado como foi confirmado, mesmo que o responsável o tenha ajustado.
+2. **Descrição por amostra, texto consolidado na conclusão.** O sistema guarda a descrição de cada amostra separadamente (para a Microscopia) e gera o texto único do laudo, guardado no sistema. O texto consolidado confirmado é gravado como foi confirmado, mesmo que o responsável o tenha ajustado.
 3. **Controle otimista em vez de trava.** A ata de 28/10 arquivou a trava de edição por responsável. O campo `versao` evita a perda silenciosa de dados (HC5 RNF005) sem bloquear a bancada.
 4. **Obrigatoriedade definida no backend.** O zod no frontend espelha as regras, mas a validação autoritativa é a do Pydantic na conclusão. Campos obrigatórios nunca ficam ocultos na tela, uma lição do item 2.1 da revisão do PR #9.
 5. **Encaminhamento pela configuração de fluxo.** A próxima etapa vem de um mapa por tipo de exame (HP → `PROCESSAMENTO`) centralizado num único módulo, e não de um literal na conclusão. Esse mapa é o mesmo que a Recepção deve usar.
 6. **Responsável sempre derivado do token.** O payload não aceita autor.
-7. **Laudo guardado no sistema, AGHU como fonte oficial** (decisão D1, a defender na apresentação). O sistema guarda o que a macro produziu e entrega o texto para o AGHU. Correções feitas direto no AGHU não voltam ao sistema.
+7. **Laudo guardado no sistema** (decisão D1, tomada pela Dupla B em 08/12, a defender na apresentação). O laudo da macro é registrado e versionado no sistema, para que o profissional não precise alternar com o AGHU. Copiar e imprimir continuam disponíveis (RF016), e o sistema não grava no AGHU (RNF003).
 8. **Descrição indexada pelo item da amostra.** Cada descrição é guardada pelo `codigo` do `ApItemMaterial` da amostra (`codigoAmostra`), conforme a revisão do card M4 em 07/12. É o mesmo item que será pai dos cassetes (`add-macroscopy-grossing-materials`). Número e descrição do material vêm do AGHU: `numeroAmostraAghu` do item e, nos itens antigos sem esse campo, a amostra de `solicitacao.amostras` na mesma posição. A carga de demonstração não traz `numeroAmostraAghu`, e a conferência visual mostrou o rótulo do item virando número da amostra.
 9. **Projeção no detalhe pelo backend.** O provider da Recepção acrescenta a `registros` os registros concluídos, já no formato `RegistroEtapa`, marcados com `registroMacroscopiaId`. Ao salvar o caso, esses itens não voltam ao JSON, para não duplicar.
 10. **Texto do laudo.** O número interno vem na primeira linha e é seguido de um parágrafo por amostra: `Amostra N (DESCRIÇÃO DO AGHU): texto`. A mesma regra existe em `laudo_macroscopia_helper.py` e, para a pré-visualização, em `frontend/src/helpers/laudoMacroscopia.ts`.

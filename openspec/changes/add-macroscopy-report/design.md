@@ -2,9 +2,9 @@
 
 1. **Laudo como entidade própria, não como campo do registro.** Isso permite novas versões sem reabrir o registro concluído e reaproveitar a tabela para o laudo final.
 2. **Versão vigente = a única não substituída.** As versões anteriores ficam sempre consultáveis e nunca são alteradas nem excluídas.
-3. **Sem aprovação no sistema.** O staff libera no AGHU. O sistema não usa `EM_REVISAO` nem `APROVADO` para o laudo macroscópico por ora.
-4. **AGHU é a fonte oficial.** O sistema não lê o laudo do AGHU. Se a correção for feita direto no AGHU, o profissional deve registrá-la também aqui como nova versão para manter o histórico. Essa limitação será explicada na apresentação.
-5. **Sem integração de escrita com o AGHU.** “Copiar” usa a área de transferência do navegador, e o PDF pode ser anexado no AGHU manualmente.
+3. **Sem aprovação no sistema, por ora.** O sistema não usa `EM_REVISAO` nem `APROVADO` para o laudo macroscópico. A revisão pelo staff fica para o acordo com a Dupla C sobre o laudo final.
+4. **O sistema guarda o laudo (D1, 08/12).** A versão vigente no sistema é o laudo da macro, e as correções são feitas aqui, como novas versões. Não é preciso alternar com o AGHU.
+5. **Sem integração de escrita com o AGHU (RNF003).** “Copiar” usa a área de transferência do navegador, e “Imprimir/PDF” usa a impressão do navegador.
 
 6. **Concorrência.** A substituição da vigente é um `UPDATE` condicional (`status = 'CONCLUIDO'`), e a unicidade `(caso, tipo, versão)` impede duas versões com o mesmo número. Duas correções simultâneas: a segunda recebe 409.
 7. **Revisão da peça.** A nova conclusão grava uma nova versão ligada à vigente, com o motivo “Nova macroscopia após revisão da peça”, e liga a versão ao novo registro.

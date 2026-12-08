@@ -52,9 +52,9 @@ O sistema SHALL concluir a macroscopia apenas com os campos obrigatórios preenc
 
 ### Requirement: Cópia e impressão do laudo
 
-O sistema SHALL permitir copiar o texto consolidado do laudo e imprimi-lo em PDF, sem gravar nada no AGHU.
+O sistema SHALL guardar o laudo da macroscopia como registro do caso, sem exigir que ele seja transcrito no AGHU, e SHALL permitir copiar o texto consolidado e imprimi-lo em PDF (HC5 RF016). O sistema SHALL NOT gravar nada no AGHU (HC5 RNF003).
 
-#### Scenario: Copiar para o AGHU
+#### Scenario: Copiar o texto do laudo
 
 - **WHEN** o profissional aciona “Copiar texto” em um registro concluído
 - **THEN** o texto consolidado vai para a área de transferência
