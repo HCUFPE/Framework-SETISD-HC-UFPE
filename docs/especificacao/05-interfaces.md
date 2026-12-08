@@ -52,12 +52,14 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
 - **Texto do laudo:** gerado a partir das descrições, com o número interno no topo e um parágrafo por amostra, e editável antes de concluir. A conclusão é recusada se houver lacuna de máscara pendente.
 - **Depois de concluir:**
   - mostra o laudo vigente, com “Copiar texto” e “Imprimir/PDF” (o laudo fica guardado no sistema; não é transcrito no AGHU);
-  - “Corrigir laudo”, com `macroscopia:corrigir_laudo` (`POST /api/ap/macroscopia/laudo/versoes`, com texto, motivo e a versão vigente lida);
+  - “Corrigir laudo”, com `macroscopia:corrigir_laudo` (`POST /api/ap/macroscopia/laudo/versoes`, com texto, motivo e a versão vigente lida); a correção também é recusada se houver lacuna de máscara pendente;
   - o histórico de versões mostra as diferenças por linha (`HistoricoLaudoMacroscopico.vue`).
 - **Não conformidade (`NaoConformidadeBancada.vue`):**
   - API: `POST /api/ap/macroscopia/nao-conformidades`;
   - o motivo vem da lista padronizada, com texto livre só em “Outros”;
-  - a pergunta “A macro já salvou algo neste exame no AGHU?” decide o desfecho: devolver à Recepção (mesma solicitação) ou cancelar o exame (nova solicitação).
+  - a pergunta “A macro já salvou algo neste exame no AGHU?” decide o desfecho: devolver à Recepção (mesma solicitação) ou cancelar o exame (nova solicitação);
+  - na devolução, os cassetes daquela macroscopia são descartados, porque a amostra que volta é nova;
+  - se o caso já tem laudo da macro (revisão da peça), a pergunta não aparece e o único desfecho é cancelar o exame.
 - **Mensagens:** pendências da conclusão listadas por campo; conflito de edição (“alterado por outro usuário”) com opção de recarregar.
 
 ### 4.3 Revisão da peça (contrato com a Microscopia)
@@ -76,7 +78,7 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
 - **Conteúdo:**
   - card “Da macroscopia”, com rota, sobra em fixador e clivagem;
   - lâminas por cassete, com rótulo `A.1` e coloração. “Gerar lâminas sugeridas” cria a H&E e as colorações especiais marcadas na clivagem. É possível acrescentar e remover lâminas;
-  - “Concluir e encaminhar à Microscopia” exige ao menos uma lâmina por cassete.
+  - “Concluir e encaminhar à Microscopia” exige ao menos uma lâmina por cassete; sem cassetes registrados na macro, a tela avisa e o botão fica desabilitado.
 
 ### 4.5 Máscaras de texto (`MascarasTexto.vue`, rota `/configuracoes/mascaras`)
 

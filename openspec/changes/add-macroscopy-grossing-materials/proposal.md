@@ -31,7 +31,7 @@ O `02-requisitos.md` pede o registro dos materiais produzidos (RF019). O `04-mod
   - a ocorrência de Macroscopia em que foi criado.
 - **Atalho “um cassete por amostra”:** cria um cassete para cada amostra que ainda não tem nenhum e é idempotente.
 - **Catálogo provisório de colorações:** uma constante única (`src/helpers/clivagem_helper.py`) até a lista oficial do SAP. A bancada recebe o catálogo do backend.
-- **Consistência com o registro.** A conclusão passa a exigir, por amostra, ao menos um cassete com fragmentos informados ou uma justificativa (material todo em fixador ou insuficiente). O texto do laudo e o detalhe mostram os cassetes de cada amostra e o total (“3 cassetes · ≥ 5 + vários”).
+- **Consistência com o registro.** A conclusão passa a exigir, por amostra, ao menos um cassete com fragmentos informados ou uma justificativa (material todo em fixador ou insuficiente). O texto do laudo e o detalhe mostram os cassetes de cada amostra e o total (“3 cassetes · 5 fragmentos + vários”).
 - **Edição só antes da conclusão.** Enquanto a etapa está em andamento, a remoção é lógica (`removidoEm`, sem `DELETE` físico). Depois da conclusão, criar, alterar ou remover cassetes responde 409.
 - **Tela.** A seção “Clivagem” em `MacroscopiaCaso.vue` traz um bloco por amostra, com os cassetes gravados na hora. A árvore do detalhe (`ArvoreMateriais.vue`) mostra “Cassete A”, os fragmentos, as colorações e a descrição.
 - **Ficha.** Não é reimpressa: em 11/11, a Silvana decidiu que a ficha só é impressa na recepção.

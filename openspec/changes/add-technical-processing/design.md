@@ -31,7 +31,7 @@ A Macroscopia (`add-macroscopy-worklist`, `add-macroscopy-record`, `add-macrosco
 ## Risks / Trade-offs
 
 - **Contrato com a Dupla C.** O status `EM_MICROSCOPIA` e a ocorrência `MICROSCOPIA` `PENDENTE` seguem o README da Microscopia; precisam ser confirmados com a Dupla C antes do merge.
-- **Casos antigos da demo.** Um HP que já estava em `PROCESSAMENTO` sem cassetes (ex.: `HP-0008/26`) não conclui: a conclusão responde 422 por falta de cassetes. Ou a carga demo passa a trazer cassetes, ou o caso é tratado manualmente.
+- **Casos antigos da demo.** Blocos gravados antes do M5 (ex.: o “Bloco A” do `HP-0008/26`) são lidos como cassetes, com rótulo normalizado (“A”) e campos de clivagem neutros (sem fragmentos nem colorações). Assim o caso gera lâminas e conclui. Um HP em `PROCESSAMENTO` sem nenhum bloco não conclui: a tela avisa e a conclusão responde 422.
 
 ## Open Questions
 

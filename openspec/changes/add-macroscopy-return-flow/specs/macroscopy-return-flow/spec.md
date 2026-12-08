@@ -22,6 +22,12 @@ O sistema SHALL permitir registrar uma não conformidade a partir da Macroscopia
 - **THEN** o caso fica `CANCELADO` e sai da fila
 - **AND** o número interno não é reaproveitado
 
+#### Scenario: Não conformidade em caso que já tem laudo da macro
+
+- **WHEN** o caso voltou à Macroscopia por revisão da peça e o profissional informa que a macro não salvou
+- **THEN** o servidor responde 422, porque a macro já foi concluída e registrada no sistema (D1)
+- **AND** a bancada não oferece a devolução: só o cancelamento do exame
+
 #### Scenario: Motivo “Outros” sem texto
 
 - **WHEN** o profissional escolhe “Outros” sem descrever o motivo

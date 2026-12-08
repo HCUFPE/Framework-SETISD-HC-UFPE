@@ -24,6 +24,11 @@ Uma correção do laudo macroscópico SHALL criar uma nova versão ligada à ant
 - **WHEN** a correção é enviada sem motivo
 - **THEN** o servidor responde 422
 
+#### Scenario: Correção com lacuna de máscara pendente
+
+- **WHEN** o texto corrigido ainda tem uma lacuna de máscara, como `{{tamanho}}`
+- **THEN** o servidor responde 422 e nenhuma versão é gravada, como na conclusão
+
 #### Scenario: Perfil sem permissão
 
 - **WHEN** um recepcionista tenta corrigir o laudo

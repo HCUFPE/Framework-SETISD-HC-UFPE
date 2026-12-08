@@ -24,7 +24,7 @@ A Recepção cria as amostras-raiz em `ap_itens_material` na confirmação de en
    - `B` e `B1` não convivem.
 
    A notação composta da planilha não é digitada.
-3. **“Vários” como marcação própria.** `quantidadeFragmentos` fica nulo e `fragmentosVarios` verdadeiro. Mandar os dois responde 422. Os totais mostram “vários” ou “≥ N + vários” e nunca inventam um número.
+3. **“Vários” como marcação própria.** `quantidadeFragmentos` fica nulo e `fragmentosVarios` verdadeiro. Mandar os dois responde 422. Os totais mostram “vários” ou “N fragmentos + vários” e nunca inventam um número.
 4. **Fragmentos obrigatórios só na conclusão.** O atalho cria cassetes sem fragmentos, e a conclusão cobra “Informe os fragmentos do cassete A.”.
 5. **Colorações por código do catálogo.** Não há texto livre: a TI criticou o texto livre em 11/11, porque impede relatórios. O código (ex.: `GIEMSA`) é o mesmo que o Processamento grava em `coloracao` da lâmina. A H&E não é registrada, e enviá-la responde 422 com explicação.
 6. **Escrita imediata, fora do rascunho versionado.** Cada operação de cassete é uma transação curta, auditada (`MACROSCOPIA_CASSETE_*`), que devolve a lista atualizada. A justificativa de amostra sem cassete fica no rascunho, junto da descrição da amostra.
