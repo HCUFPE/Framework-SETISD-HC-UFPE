@@ -78,6 +78,46 @@ def test_regularizacao_da_devolucao_cria_nova_ocorrencia_na_fila(client):
     assert "aguardando a Macroscopia" in eventos(caso, "FLUXO_REABERTO")[-1]["descricao"]
 
 
+def test_devolucao_descarta_os_cassetes_e_a_nova_macro_recomeca_do_zero(client):
+    numero = assumido(client)
+    cabecalho = token(client, "macroscopia")
+    cassetes = client.post("/api/ap/macroscopia/cassetes/por-amostra", headers=cabecalho, json={"numeroInterno": numero}).json()["cassetes"]
+    assert [item["rotulo"] for item in cassetes] == ["A", "B"]
+    client.put(REGISTRO, headers=cabecalho, json=formulario(numero))
+
+    devolucao = nao_conformidade(client, numero, salvou=False).json()["devolucao"]
+    caso = client.get(f"/api/ap/casos/{numero}", headers=token(client, "recepcionista")).json()
+    assert all(raiz["filhos"] == [] for raiz in caso["materiais"])
+    assert "Cassetes descartados: A, B." in eventos(caso, "DEVOLUCAO")[-1]["descricao"]
+    banco = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        removidos = conexao.execute(
+            "SELECT COUNT(*) FROM audit_logs WHERE acao = 'MACROSCOPIA_CASSETE_REMOVIDO'"
+        ).fetchone()[0]
+        payloads = [linha[0] for linha in conexao.execute(
+            "SELECT payload FROM ap_itens_material WHERE codigo IN (?, ?)", (cassetes[0]["codigo"], cassetes[1]["codigo"]))]
+    assert removidos == 2 and all('"DEVOLVIDA_RECEPCAO"' in payload for payload in payloads)  # sem DELETE físico
+
+    client.patch(f"/api/ap/devolucoes/{devolucao['id']}/situacao", headers=token(client, "recepcionista"),
+                 json={"situacao": "NOVA_AMOSTRA_RECEBIDA"})
+    client.post("/api/ap/macroscopia/chegadas", headers=cabecalho, json={"codigo": numero})
+    bancada = client.get(REGISTRO, headers=cabecalho, params={"numero": numero}).json()
+    assert bancada["registro"] is None and bancada["cassetes"] == []
+    novos = client.post("/api/ap/macroscopia/cassetes/por-amostra", headers=cabecalho, json={"numeroInterno": numero}).json()["cassetes"]
+    assert [item["rotulo"] for item in novos] == ["A", "B"]
+    assert {item["codigo"] for item in novos}.isdisjoint({item["codigo"] for item in cassetes})
+    assert registros_gravados(client, numero) == 1  # o rascunho antigo continua no banco
+
+
+def test_cancelamento_mantem_os_cassetes_do_caso_cancelado(client):
+    numero = assumido(client)
+    cabecalho = token(client, "macroscopia")
+    client.post("/api/ap/macroscopia/cassetes/por-amostra", headers=cabecalho, json={"numeroInterno": numero})
+    nao_conformidade(client, numero, salvou=True, tipo="OUTROS", descricao="Peça trocada")
+    caso = client.get(f"/api/ap/casos/{numero}", headers=token(client, "recepcionista")).json()
+    assert sum(len(raiz["filhos"]) for raiz in caso["materiais"]) == 2
+
+
 def test_cancelamento_depois_de_salvar_no_aghu(client):
     numero = assumido(client)
     resposta = nao_conformidade(client, numero, salvou=True, tipo="OUTROS", descricao="Peça trocada com outro paciente")
