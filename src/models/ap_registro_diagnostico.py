@@ -7,7 +7,7 @@ from ..resources.database import Base
 
 
 TIPOS_REGISTRO_DIAGNOSTICO = ("LAUDO_MACROSCOPICO",)
-# Sem aprovação no sistema: o staff libera no AGHU (04/12). A vigente é a única não substituída.
+# Laudo guardado no sistema (D1, 08/12), ainda sem fluxo de aprovação. A vigente é a única não substituída.
 STATUS_REGISTRO_DIAGNOSTICO = ("CONCLUIDO", "SUBSTITUIDO")
 
 

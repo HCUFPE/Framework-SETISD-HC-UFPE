@@ -16,8 +16,7 @@
         <p v-if="erros.motivo" class="mt-1 text-sm text-paper-danger-strong">{{ erros.motivo }}</p>
       </div>
       <Alert variant="info">
-        A versão {{ vigente.versao }} fica guardada como substituída. Se a correção também for feita no AGHU, que é a fonte
-        oficial, registre-a aqui para manter o histórico.
+        A versão {{ vigente.versao }} fica guardada como substituída e continua visível no histórico de versões do laudo.
       </Alert>
       <Alert v-if="erro" variant="danger">{{ erro }}</Alert>
     </form>

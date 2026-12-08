@@ -663,7 +663,7 @@ export interface RegistroMacroscopia {
   versao: number;
   tipoMaterial: string | null;
   descricoesAmostras: DescricaoAmostraMacroscopia[];
-  /** Texto do laudo confirmado na conclusão (vai para a 1ª amostra do AGHU). */
+  /** Texto do laudo confirmado na conclusão, guardado no sistema (D1). */
   descricaoMacroscopica: string | null;
   sobraEmFixador: boolean | null;
   pesoGramas: number | null;

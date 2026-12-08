@@ -15,7 +15,7 @@ def rotulo_amostra(amostra: dict[str, Any]) -> str:
 
 
 def texto_consolidado(numero_interno: str, descricoes: list[dict[str, Any]]) -> str:
-    """Número interno no topo e um parágrafo por amostra (18/11: vai na 1ª amostra do AGHU).
+    """Número interno no topo e um parágrafo por amostra (guardado no sistema, decisão D1 de 08/12).
 
     Com a clivagem registrada, cada parágrafo termina com os cassetes da amostra (ou a justificativa).
     """

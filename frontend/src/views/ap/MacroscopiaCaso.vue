@@ -45,7 +45,7 @@
         </div>
         <pre class="mt-3 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
         <p class="mt-2 text-xs text-gray-500">
-          Cole o texto na 1ª amostra do AGHU (as demais recebem “idem”) ou anexe o PDF. O sistema não grava no AGHU.
+          O laudo fica registrado e versionado no sistema; não é preciso transcrevê-lo no AGHU. Copiar e imprimir ficam disponíveis para outros usos.
         </p>
         <HistoricoLaudoMacroscopico v-if="bancada.laudos.length > 1" class="mt-4" :versoes="bancada.laudos" />
         <CorrecaoLaudoModal v-if="laudoVigente" :show="corrigindo" :numero-interno="bancada.caso.numeroInterno" :vigente="laudoVigente"
@@ -492,7 +492,7 @@ async function assumir(): Promise<void> {
 async function copiar(): Promise<void> {
   try {
     await navigator.clipboard.writeText(textoLaudoVigente.value);
-    toast.success('Texto do laudo copiado. Cole na 1ª amostra do AGHU.');
+    toast.success('Texto do laudo copiado.');
   } catch {
     toast.error('Não foi possível copiar. Selecione o texto e copie manualmente.');
   }

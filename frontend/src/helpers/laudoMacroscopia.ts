@@ -49,7 +49,7 @@ export function totaisClivagem(cassetes: Pick<CasseteResumo, 'quantidadeFragment
   return `${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''} · ${fragmentos}`;
 }
 
-/** Número interno no topo e um parágrafo por amostra (vai inteiro na 1ª amostra do AGHU), com a clivagem ao fim. */
+/** Número interno no topo e um parágrafo por amostra (laudo guardado no sistema, decisão D1 de 08/12), com a clivagem ao fim. */
 export function textoConsolidado(
   numeroInterno: string,
   descricoes: (AmostraMacroscopia & { texto: string; clivagem?: string | null })[],
