@@ -46,17 +46,20 @@
           :empty-text="`Nenhum caso aguardando ${noSetor}.`"
         >
           <template #cell-numeroInterno="{ item }">
-            <router-link
-              :to="rotaDoCaso(item.numeroInterno)"
-              class="focus-ring whitespace-nowrap rounded font-bold text-paper-primary-strong underline-offset-2 hover:underline active:opacity-70"
-            >
-              {{ item.numeroInterno }}
-            </router-link>
-            <Badge v-if="item.urgente" variant="danger" size="sm" class="ml-2">URGENTE</Badge>
-            <Badge v-if="item.retorno" :variant="item.retorno.tipo === 'TECNICO' ? 'info' : 'warning'" size="sm" class="ml-2"
-                   :title="item.retorno.motivo ?? undefined">
-              {{ item.retorno.rotulo }}
-            </Badge>
+            <!-- flex-wrap: quando o selo não cabe ao lado do número, desce alinhado à esquerda, sem recuo. -->
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <router-link
+                :to="rotaDoCaso(item.numeroInterno)"
+                class="focus-ring whitespace-nowrap rounded font-bold text-paper-primary-strong underline-offset-2 hover:underline active:opacity-70"
+              >
+                {{ item.numeroInterno }}
+              </router-link>
+              <Badge v-if="item.urgente" variant="danger" size="sm">URGENTE</Badge>
+              <Badge v-if="item.retorno" :variant="item.retorno.tipo === 'TECNICO' ? 'info' : 'warning'" size="sm"
+                     :title="item.retorno.motivo ?? undefined">
+                {{ item.retorno.rotulo }}
+              </Badge>
+            </div>
             <span class="block text-xs text-gray-500">AGHU {{ item.codigoSolicitacao }}</span>
           </template>
           <template #cell-paciente="{ item }">

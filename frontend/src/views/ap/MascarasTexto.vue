@@ -11,7 +11,8 @@
           <label for="mascaras-busca" class="form-label">Buscar por nome ou tipo de material</label>
           <input id="mascaras-busca" v-model="busca" class="form-control" autocomplete="off" />
         </div>
-        <label class="inline-flex items-center gap-2 text-sm">
+        <!-- Mesma altura do campo de busca, para a caixa ficar centrada na linha do campo. -->
+        <label class="inline-flex h-[2.375rem] items-center gap-2 text-sm">
           <input v-model="mostrarInativas" type="checkbox" class="focus-ring" /> Mostrar desativadas
         </label>
         <Button @click="abrir(null)">Nova máscara</Button>
