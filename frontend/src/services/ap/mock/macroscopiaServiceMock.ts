@@ -499,6 +499,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
       throw new ServiceError(409, `O laudo do caso ${numero} já está na versão ${vigente.versao}. Recarregue a página antes de corrigir.`);
     }
     if (texto === vigente.texto.trim()) throw new ServiceError(422, 'O texto corrigido é igual ao da versão vigente.');
+    if (temLacunaPendente(texto)) throw new ServiceError(422, 'Preencha as lacunas da máscara no texto do laudo.');
     const agora = agoraIso();
     const nova = registrarVersaoLaudo(caso, {
       registroMacroscopiaId: vigente.registroMacroscopiaId, texto, autor: usuario, registradoEm: agora, motivoCorrecao: motivo,

@@ -682,6 +682,9 @@ class MacroscopiaController(EtapaSetorController):
             )
         if texto == vigente["texto"].strip():
             raise HTTPException(status_code=422, detail="O texto corrigido é igual ao da versão vigente.")
+        if tem_lacuna_pendente(texto):
+            # Mesma regra da conclusão (add-macroscopy-text-masks): laudo não sai com lacuna vazia.
+            raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")
 
         agora = agora_iso()
         responsavel = responsavel_autenticado(usuario)
