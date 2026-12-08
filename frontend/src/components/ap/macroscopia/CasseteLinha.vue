@@ -40,8 +40,8 @@
         />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-xs font-bold uppercase text-gray-500">Colorações especiais</span>
-        <span class="text-xs text-gray-500">(H&amp;E sempre feita)</span>
+        <!-- Rótulo em linha própria: os selos e o seletor quebram juntos em telas estreitas. -->
+        <p class="w-full text-xs text-gray-500"><span class="font-bold uppercase">Colorações especiais</span> (H&amp;E sempre feita)</p>
         <span
           v-for="codigo in local.coloracoesEspeciais"
           :key="codigo"
