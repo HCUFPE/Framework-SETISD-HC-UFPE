@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from typing import List
+from ..auth.auth import require_profile, Perfil
+dependencies=[Depends(require_profile(Perfil.ADMIN, Perfil.TECNICO_ADMINISTRATIVO))]
 
 from ..auth.auth import auth_handler
 
