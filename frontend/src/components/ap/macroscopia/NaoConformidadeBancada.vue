@@ -15,7 +15,11 @@
                   :aria-invalid="erros.descricao ? 'true' : undefined" />
         <p v-if="erros.descricao" class="mt-1 text-sm text-paper-danger-strong">{{ erros.descricao }}</p>
       </div>
-      <fieldset>
+      <p v-if="laudoJaRegistrado" class="text-sm text-gray-600">
+        A macroscopia deste caso já foi concluída antes (revisão da peça), com laudo registrado no sistema. Por isso, a não
+        conformidade só pode cancelar o exame.
+      </p>
+      <fieldset v-else>
         <legend class="form-label">A macro já salvou algo neste exame no AGHU? *</legend>
         <div class="flex gap-4">
           <label class="inline-flex items-center gap-2">
@@ -64,6 +68,8 @@ import type { NaoConformidadeMacroscopiaInput, ResultadoNaoConformidadeMacroscop
 const props = defineProps<{
   show: boolean;
   numeroInterno: string;
+  /** Já existe laudo da macro (revisão da peça): só o cancelamento é possível (regra de 18/11). */
+  laudoJaRegistrado?: boolean;
   registrar: (input: NaoConformidadeMacroscopiaInput) => Promise<ResultadoNaoConformidadeMacroscopia>;
 }>();
 const emit = defineEmits<{
@@ -83,7 +89,7 @@ watch(() => props.show, (aberto) => {
   if (!aberto) return;
   tipo.value = null;
   descricao.value = '';
-  salvou.value = null;
+  salvou.value = props.laudoJaRegistrado ? true : null;
   erro.value = null;
   Object.assign(erros, { tipo: undefined, descricao: undefined, salvou: undefined });
 });

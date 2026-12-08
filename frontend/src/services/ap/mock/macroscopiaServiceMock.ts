@@ -446,6 +446,9 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     if (input.tipo === 'OUTROS' && !texto) throw new ServiceError(422, 'Descreva a não conformidade no motivo “Outros”.');
     const descricao = texto || TIPOS_NAO_CONFORMIDADE[input.tipo];
     const cancelar = input.macroSalvaNoAghu;
+    if (!cancelar && laudoVigente(caso)) {
+      throw new ServiceError(422, 'A macroscopia deste caso já foi concluída antes: a não conformidade só pode cancelar o exame.');
+    }
     const agora = agoraIso();
     Object.assign(ocorrencia, {
       status: 'DISPENSADA', concluidaEm: agora, responsavelFim: usuario,

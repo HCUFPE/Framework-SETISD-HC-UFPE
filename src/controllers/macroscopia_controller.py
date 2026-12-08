@@ -513,6 +513,13 @@ class MacroscopiaController(EtapaSetorController):
             raise HTTPException(status_code=422, detail="Descreva a não conformidade no motivo “Outros”.")
         descricao = descricao or TIPOS_NAO_CONFORMIDADE[tipo]
         cancelar = bool(entrada["macroSalvaNoAghu"])
+        if not cancelar and _laudo_vigente(await self._exigir_registros().listar_laudos(numero)):
+            # Revisão da peça: a macro deste caso já foi concluída e registrada (D1), então a regra
+            # de 18/11 só admite cancelar o exame; devolver a mesma solicitação não é possível.
+            raise HTTPException(
+                status_code=422,
+                detail="A macroscopia deste caso já foi concluída antes: a não conformidade só pode cancelar o exame.",
+            )
         desfecho = "CANCELAR_EXAME" if cancelar else "DEVOLVER_RECEPCAO"
 
         agora = agora_iso()

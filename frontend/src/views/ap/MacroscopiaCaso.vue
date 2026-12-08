@@ -13,7 +13,7 @@
       <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
         <Button variant="secondary" size="sm" @click="ncAberta = true">Não conformidade</Button>
       </div>
-      <NaoConformidadeBancada :show="ncAberta" :numero-interno="bancada.caso.numeroInterno" :registrar="store.registrarNaoConformidade"
+      <NaoConformidadeBancada :show="ncAberta" :numero-interno="bancada.caso.numeroInterno" :laudo-ja-registrado="bancada.laudos.length > 0" :registrar="store.registrarNaoConformidade"
                               @close="ncAberta = false" @registrada="aposNaoConformidade" />
 
       <Alert v-if="conflito" variant="warning" title="Alterado por outro usuário">
