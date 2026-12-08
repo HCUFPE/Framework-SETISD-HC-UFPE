@@ -151,7 +151,7 @@
             </Button>
           </div>
           <label for="macro-laudo" class="sr-only">Texto do laudo</label>
-          <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 font-mono text-sm"
+          <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 text-sm"
                     @input="editarLaudo(($event.target as HTMLTextAreaElement).value)" />
         </Card>
 

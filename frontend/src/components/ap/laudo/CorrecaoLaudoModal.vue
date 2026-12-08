@@ -5,7 +5,7 @@
     <form id="form-correcao-laudo" class="space-y-4" novalidate @submit.prevent="enviar">
       <div>
         <label for="correcao-laudo-texto" class="form-label">Texto do laudo *</label>
-        <textarea id="correcao-laudo-texto" v-model="texto" rows="12" class="form-control font-mono text-sm" maxlength="50000"
+        <textarea id="correcao-laudo-texto" v-model="texto" rows="12" class="form-control text-sm" maxlength="50000"
                   :aria-invalid="erros.texto ? 'true' : undefined" />
         <p v-if="erros.texto" class="mt-1 text-sm text-paper-danger-strong">{{ erros.texto }}</p>
       </div>
