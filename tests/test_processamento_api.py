@@ -226,3 +226,16 @@ def test_falha_na_auditoria_da_conclusao_reverte_tudo(client, monkeypatch):
     assert ocorrencias(client, numero)[-1] == ("PROCESSAMENTO", 3, "EM_ANDAMENTO")
     dados = bancada(client, numero)
     assert dados["caso"]["status"] == "EM_PROCESSAMENTO" and dados["editavel"] is True
+
+
+def test_bloco_legado_da_demo_aparece_na_bancada_e_conclui(demo_client):
+    """HP-0008/26 tem um "Bloco A" anterior ao M5, sem fragmentos nem colorações."""
+    cabecalho = token(demo_client, "processamento")
+    corpo = demo_client.get(BANCADA, headers=cabecalho, params={"numero": "HP-0008/26"}).json()
+    [cassete] = corpo["cassetes"]
+    assert cassete["rotulo"] == "A" and cassete["coloracoesEspeciais"] == [] and cassete["fragmentosVarios"] is False
+    sugeridas = demo_client.post(SUGERIDAS, headers=cabecalho, json={"numeroInterno": "HP-0008/26"})
+    assert sugeridas.status_code == 200, sugeridas.text
+    assert rotulos(sugeridas.json()["laminas"]) == [("A.1", "HE")]
+    concluida = demo_client.post(CONCLUIR, headers=cabecalho, json={"numeroInterno": "HP-0008/26"})
+    assert concluida.status_code == 200 and concluida.json()["caso"]["status"] == "EM_MICROSCOPIA"
