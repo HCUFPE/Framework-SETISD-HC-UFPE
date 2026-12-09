@@ -56,6 +56,57 @@
             <span v-if="!isCollapsed" class="truncate">Recebimento</span>
           </router-link>
 
+          <!-- Seção Filas de trabalho -->
+          <div v-if="authStore.isAuthenticated" class="pt-3 pb-1">
+            <p
+              v-if="!isCollapsed"
+              class="px-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-300/80"
+            >
+              Filas de trabalho
+            </p>
+            <div v-else class="px-3 my-2">
+              <div class="border-t border-white/15"></div>
+            </div>
+
+            <div class="space-y-1">
+              <router-link
+                to="/filas/macroscopia"
+                :title="isCollapsed ? 'Macroscopia (6)' : ''"
+                :class="[isCollapsed ? 'justify-center px-2' : 'justify-between px-4']"
+                class="flex items-center py-2.5 rounded transition duration-200 hover:bg-paper-active-link hover:text-white"
+              >
+                <div class="flex items-center space-x-3 min-w-0">
+                  <ScissorsIcon class="h-6 w-6 shrink-0" />
+                  <span v-if="!isCollapsed" class="truncate">Macroscopia</span>
+                </div>
+                <span
+                  v-if="!isCollapsed"
+                  class="ml-2 px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#f9b612] text-slate-900"
+                >
+                  6
+                </span>
+              </router-link>
+
+              <router-link
+                to="/filas/processamento"
+                :title="isCollapsed ? 'Processamento (5)' : ''"
+                :class="[isCollapsed ? 'justify-center px-2' : 'justify-between px-4']"
+                class="flex items-center py-2.5 rounded transition duration-200 hover:bg-paper-active-link hover:text-white"
+              >
+                <div class="flex items-center space-x-3 min-w-0">
+                  <BeakerIcon class="h-6 w-6 shrink-0" />
+                  <span v-if="!isCollapsed" class="truncate">Processamento</span>
+                </div>
+                <span
+                  v-if="!isCollapsed"
+                  class="ml-2 px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#f9b612] text-slate-900"
+                >
+                  5
+                </span>
+              </router-link>
+            </div>
+          </div>
+
           <router-link 
             v-if="authStore.isAuthenticated" 
             to="/configuracoes" 
@@ -116,6 +167,8 @@ import {
   Bars3Icon,
   ArrowRightOnRectangleIcon,
   InboxArrowDownIcon,
+  ScissorsIcon,
+  BeakerIcon,
 } from '@heroicons/vue/24/outline';
 import ProfileDropdown from '../components/ProfileDropdown.vue';
 import Button from '../components/Button.vue';
