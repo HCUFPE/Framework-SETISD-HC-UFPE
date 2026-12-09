@@ -14,6 +14,13 @@ import RecepcaoAmostras from '../views/ap/RecepcaoAmostras.vue';
 import ConsultaCasos from '../views/ap/ConsultaCasos.vue';
 import DetalheCaso from '../views/ap/DetalheCaso.vue';
 import RejeicoesDevolucoes from '../views/ap/RejeicoesDevolucoes.vue';
+// Bancada de Macroscopia (change add-macroscopy-worklist)
+import MacroscopiaFila from '../views/ap/MacroscopiaFila.vue';
+import MacroscopiaCaso from '../views/ap/MacroscopiaCaso.vue';
+// Processamento técnico (change add-technical-processing)
+import MascarasTexto from '../views/ap/MascarasTexto.vue';
+import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
+import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
 
 declare module 'vue-router' {
@@ -91,6 +98,39 @@ const routes = [
     name: 'Rejeições e devoluções',
     component: RejeicoesDevolucoes,
     meta: { requiresAuth: true, requiresPermission: 'devolucoes:consultar', menu: 'devolucoes' },
+  },
+  {
+    path: '/macroscopia',
+    name: 'Fila da Macroscopia',
+    component: MacroscopiaFila,
+    meta: { requiresAuth: true, requiresPermission: 'macroscopia:registrar', menu: 'macroscopia' },
+  },
+  {
+    // Bancada do caso; o número interno contém barra (ex.: /macroscopia/HP-0010/26).
+    path: '/macroscopia/:numero(.*)',
+    name: 'Bancada da Macroscopia',
+    component: MacroscopiaCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'macroscopia:registrar', menu: 'macroscopia' },
+  },
+  {
+    path: '/configuracoes/mascaras',
+    name: 'Máscaras de texto',
+    component: MascarasTexto,
+    meta: { requiresAuth: true, requiresPermission: 'mascaras:gerenciar', menu: 'mascaras' },
+  },
+  {
+    path: '/processamento',
+    name: 'Fila do Processamento',
+    component: ProcessamentoFila,
+    meta: { requiresAuth: true, requiresPermission: 'processamento:registrar', menu: 'processamento' },
+  },
+  {
+    path: '/processamento/:numero(.*)',
+    name: 'Bancada do Processamento',
+    component: ProcessamentoCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'processamento:registrar', menu: 'processamento' },
   },
 ];
 

@@ -151,6 +151,8 @@ import {
   MagnifyingGlassIcon,
   ArrowUturnLeftIcon,
   BeakerIcon,
+  RectangleStackIcon,
+  DocumentDuplicateIcon,
 } from '@heroicons/vue/24/outline';
 import { PanelRight } from 'lucide-vue-next';
 import ProfileDropdown from '../components/ProfileDropdown.vue';
@@ -205,6 +207,40 @@ const secoes = computed<SecaoMenu[]>(() => [
         icone: ArrowUturnLeftIcon,
         requerLogin: true,
         permissao: 'devolucoes:consultar',
+      },
+    ],
+  },
+  {
+    titulo: 'Macroscopia',
+    itens: [
+      {
+        chave: 'macroscopia',
+        rotulo: 'Fila da Macroscopia',
+        para: '/macroscopia',
+        icone: BeakerIcon,
+        requerLogin: true,
+        permissao: 'macroscopia:registrar',
+      },
+      {
+        chave: 'mascaras',
+        rotulo: 'Máscaras de texto',
+        para: '/configuracoes/mascaras',
+        icone: DocumentDuplicateIcon,
+        requerLogin: true,
+        permissao: 'mascaras:gerenciar',
+      },
+    ],
+  },
+  {
+    titulo: 'Processamento',
+    itens: [
+      {
+        chave: 'processamento',
+        rotulo: 'Fila do Processamento',
+        para: '/processamento',
+        icone: RectangleStackIcon,
+        requerLogin: true,
+        permissao: 'processamento:registrar',
       },
     ],
   },

@@ -1,0 +1,6 @@
+- [x] 1.1 Criar o modelo, a migração e o CRUD com desativação lógica e auditoria `CONFIGURACAO`. Verificar o 403 sem `mascaras:gerenciar` e a auditoria com os valores anterior e posterior.
+- [x] 1.2 Implementar o *parser* de lacunas e a pré-visualização. Verificar lacunas de texto, de opções e com sintaxe inválida.
+- [x] 1.3 Criar a tela `MascarasTexto.vue` e o menu. Verificar a listagem por tipo de material, a desativação e as mensagens de erro.
+- [x] 1.4 Criar o seletor em cada amostra do registro, com os campos das lacunas e confirmação de substituição. Verificar que editar a máscara depois não altera um registro já salvo e que lacunas vazias impedem a conclusão.
+- [x] 1.5 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
+- [x] 1.6 Conferir no navegador (07/12): cadastro pela coordenação com pré-visualização, aplicação na bancada com lacunas e bloqueio da conclusão com lacuna vazia.

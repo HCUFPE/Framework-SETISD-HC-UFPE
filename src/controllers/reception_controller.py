@@ -10,7 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
+from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
+from ..helpers.caso_etapa_helper import STATUS_ATIVOS, observacao_retorno
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 
 
@@ -44,6 +46,8 @@ TIPOS_NAO_CONFORMIDADE = {
     "OUTROS": "Outros",
 }
 STATUS_INELEGIVEIS_IHQ = {"DEVOLVIDO", "CANCELADO"}
+# Etapas cuja devolução regularizada reabre uma nova ocorrência (add-macroscopy-return-flow).
+ETAPAS_REABERTAS_COM_OCORRENCIA = {"MACROSCOPIA", "PROCESSAMENTO"}
 STATUS_IHQ_BLOQUEADOS_CANCELAMENTO = {"CANCELADA", "RESULTADO_REGISTRADO", "RETORNADA_MICROSCOPIA"}
 TIPOS_CASO_ORIGEM = {"HP", "CG", "CCV", "CO"}
 STATUS_CASO_BLOQUEADOS = {
@@ -68,27 +72,6 @@ def agora_iso() -> str:
 def normalizar_codigo(valor: str) -> str:
     """Normaliza código de solicitação ou caso como nos serviços do frontend."""
     return valor.strip().upper()
-
-
-def _extrair_codigo_e_amostra(codigo: str) -> tuple[str, str | None]:
-    """Decompõe leitura de etiqueta em (codigo_solicitacao, numero_amostra | None).
-
-    Formatos aceitos, nesta ordem de precedência:
-    1. ``<solicitação>:<tipo>``  → amostra = None
-    2. ``<solicitação>-<amostra>``  (sufixo numérico)
-    3. Código contínuo de 9 ou 10 dígitos → prefixo sem zeros à esquerda = solicitação, últimos 3 = amostra
-    4. Qualquer outro valor → amostra = None
-    """
-    leitura = normalizar_codigo(codigo)
-    if ":" in leitura:
-        return leitura.split(":", 1)[0], None
-    partes = leitura.rsplit("-", 1)
-    if len(partes) == 2 and partes[1].isdigit():
-        return partes[0], partes[1]
-    if leitura.isdigit() and len(leitura) in (9, 10):
-        prefixo = leitura[:-3]
-        return prefixo.lstrip("0") or prefixo, leitura[-3:]
-    return leitura, None
 
 
 def _normalizar_numero_amostra(valor: str) -> str:
@@ -283,6 +266,9 @@ class ReceptionController:
             if atual.get("casoNumero"):
                 estado_anterior = alteracao.get("statusCasoAnterior") or "DEVOLVIDO"
                 estado_atual = alteracao.get("statusCasoAtual") or "RECEBIDO"
+                etapa_reaberta = await self._reabrir_etapa_de_origem(atual, devolucao_id)
+                if etapa_reaberta:
+                    estado_atual = f"RECEBIDO, aguardando a {ETAPAS[etapa_reaberta]}"
                 await self.provider.adicionar_historico(
                     atual["casoNumero"],
                     _evento_historico(
@@ -314,18 +300,43 @@ class ReceptionController:
         )
         return atual
 
+    async def _reabrir_etapa_de_origem(self, devolucao: dict[str, Any], devolucao_id: int) -> str | None:
+        """Devolução feita depois da Recepção volta com nova ocorrência da etapa de origem.
+
+        Só vale quando a ocorrência da etapa foi encerrada na devolução (a bancada a deixa
+        DISPENSADA); a reabertura na própria Recepção continua restaurando o status anterior
+        (add-macroscopy-return-flow, decisão 4).
+        """
+        etapa = (devolucao.get("naoConformidade") or {}).get("etapaCodigo")
+        if etapa not in ETAPAS_REABERTAS_COM_OCORRENCIA:
+            return None
+        numero = devolucao["casoNumero"]
+        caso = await self.provider.buscar_caso(numero)
+        etapas = (caso or {}).get("etapas") or []
+        if caso is None or any(item["etapa"] == etapa and item["status"] in STATUS_ATIVOS for item in etapas):
+            return None
+        agora = agora_iso()
+        caso["etapas"] = [*etapas, {
+            "etapa": etapa,
+            "sequencia": max((item["sequencia"] for item in etapas), default=0) + 1,
+            "status": "PENDENTE",
+            "observacao": observacao_retorno("RETORNO_DEVOLUCAO", f"devolução {devolucao_id} regularizada"),
+        }]
+        caso.update({"status": "RECEBIDO", "etapaAtual": etapa, "etapaAtualDesde": agora})
+        await self.provider.salvar_caso(caso)
+        return etapa
+
     async def ler_solicitacao(self, codigo: str) -> dict[str, Any]:
         """Classifica a solicitação inteira a partir do código, amostra ou chave de grupo."""
         self._exigir_fonte_disponivel()
         leitura = normalizar_codigo(codigo)
-        codigo_solicitacao, numero_amostra = _extrair_codigo_e_amostra(leitura)
+        codigo_solicitacao, numero_amostra = extrair_codigo_e_amostra(leitura)
         exames = await self.provider.listar_exames_da_solicitacao(codigo_solicitacao)
-        if not exames and leitura.isdigit() and len(leitura) == 10 and leitura.startswith("0"):
-            prefixo_bruto = leitura[:7]
-            if prefixo_bruto != codigo_solicitacao:
-                exames = await self.provider.listar_exames_da_solicitacao(prefixo_bruto)
-                if exames:
-                    codigo_solicitacao = prefixo_bruto
+        prefixo_bruto = prefixo_literal_alternativo(leitura, codigo_solicitacao)
+        if not exames and prefixo_bruto:
+            exames = await self.provider.listar_exames_da_solicitacao(prefixo_bruto)
+            if exames:
+                codigo_solicitacao = prefixo_bruto
         if not exames:
             return {"tipo": "NAO_ENCONTRADA"}
 

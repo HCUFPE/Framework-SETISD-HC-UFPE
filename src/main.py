@@ -13,6 +13,8 @@ from .resources.database import DatabaseManager, Base
 from .config import settings
 from .providers.fixtures.reception_requests import carregar_estado_demo, solicitacoes_ficticias
 from .providers.implementations.reception_sqlite_provider import ReceptionSqliteProvider
+from .providers.implementations.caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .providers.implementations.macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 from .auth.auth import identidade_mock_disponivel
 from .auth.user_registry import seed_mock_authorization
 
@@ -52,6 +54,18 @@ async def lifespan(app: FastAPI):
                 await provider.seed_demo_state(carregar_estado_demo())
             else:
                 await provider.seed_solicitacoes(solicitacoes_ficticias())
+
+    # Bancos de desenvolvimento criados por create_all antes de `ap_casos_etapa` existir
+    # recebem as ocorrências aqui; em produção, o backfill é feito pela migração Alembic.
+    if settings.ENVIRONMENT in ("development", "test", "testing"):
+        async with app.state.app_db.async_session_maker() as session:
+            if await CasoEtapaSqliteProvider(session).sincronizar_casos_legados():
+                await session.commit()
+            # A macro legada vira registro antes dos laudos, que então ganham a versão 1.
+            if await MacroscopiaSqliteProvider(session).sincronizar_macroscopias_legadas():
+                await session.commit()
+            if await MacroscopiaSqliteProvider(session).sincronizar_laudos_legados():
+                await session.commit()
 
     yield
 
@@ -127,12 +141,15 @@ if os.path.exists(assets_dir):
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 # Roteadores da API
-from .routers import paciente, auth, admin, health, reception, solicitacao, microscopy
+from .routers import paciente, auth, admin, health, reception, solicitacao, macroscopia, mascaras, processamento, microscopy
 app.include_router(health.router)
 app.include_router(paciente.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(reception.router)
+app.include_router(macroscopia.router)
+app.include_router(mascaras.router)
+app.include_router(processamento.router)
 app.include_router(microscopy.router)
 app.include_router(solicitacao.router)
 

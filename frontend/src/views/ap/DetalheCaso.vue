@@ -215,6 +215,13 @@
               :registros="registrosDe(['MACROSCOPIA', 'CONGELACAO'])"
               :vazio="caso.tipoExame === 'CO' ? 'O exame intraoperatório (congelação) ainda não foi registrado para este caso.' : 'A macroscopia ainda não foi registrada para este caso.'"
             />
+            <!-- O texto acima já é o da versão vigente; aqui ficam as versões anteriores e o que mudou. -->
+            <div v-if="laudoVigente && (caso.laudoMacroscopico?.length ?? 0) > 1" class="mt-4 rounded-md border border-gray-200 p-4">
+              <p class="mb-2 text-sm text-gray-600">
+                Laudo corrigido: vale a versão {{ laudoVigente.versao }}, de {{ laudoVigente.autor.nome }} ({{ formatarDataHora(laudoVigente.registradoEm) }}).
+              </p>
+              <HistoricoLaudoMacroscopico :versoes="caso.laudoMacroscopico!" />
+            </div>
           </template>
           <template #processamento>
             <RegistrosEtapa :registros="registrosDe(['PROCESSAMENTO'])" vazio="O processamento técnico ainda não foi registrado para este caso." />
@@ -407,6 +414,7 @@ import CancelarCasoModal from '../../components/ap/caso/CancelarCasoModal.vue';
 import PrintPreview from '../../components/ap/PrintPreview.vue';
 import FluxoCaso from '../../components/ap/caso/FluxoCaso.vue';
 import RegistrosEtapa from '../../components/ap/caso/RegistrosEtapa.vue';
+import HistoricoLaudoMacroscopico from '../../components/ap/laudo/HistoricoLaudoMacroscopico.vue';
 import {
   ETAPAS,
   NAO_INFORMADO,
@@ -585,6 +593,8 @@ const camposRecepcao = computed(() => {
   ];
 });
 
+/** Versão vigente do laudo macroscópico (a única não substituída). */
+const laudoVigente = computed(() => [...(caso.value?.laudoMacroscopico ?? [])].reverse().find((item) => item.status === 'CONCLUIDO') ?? null);
 const registrosDe = (etapas: EtapaCodigo[]) => (caso.value?.registros ?? []).filter((r) => etapas.includes(r.etapa));
 
 const devolucaoDe = (naoConformidadeId: number) => caso.value?.devolucoes.find((d) => d.naoConformidadeId === naoConformidadeId);

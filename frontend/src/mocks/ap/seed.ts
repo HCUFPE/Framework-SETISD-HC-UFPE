@@ -40,7 +40,7 @@ export interface MockDb {
   devolucoes: Devolucao[];
   auditoria: AuditLog[];
   aghuDisponivel: boolean;
-  sequencias: Record<'historico' | 'conferencia' | 'naoConformidade' | 'devolucao' | 'auditoria', number>;
+  sequencias: Record<'historico' | 'conferencia' | 'naoConformidade' | 'devolucao' | 'auditoria' | 'laudoMacroscopico', number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +160,7 @@ export function criarCargaInicial(agora: Date): MockDb {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
 
-  const seq = { historico: 0, conferencia: 0, naoConformidade: 0, devolucao: 0, auditoria: 0 };
+  const seq = { historico: 0, conferencia: 0, naoConformidade: 0, devolucao: 0, auditoria: 0, laudoMacroscopico: 0 };
   const solicitacoes: SolicitacaoAghu[] = [];
   const casos: CasoAp[] = [];
   const conferencias: ConferenciaRecebimento[] = [];

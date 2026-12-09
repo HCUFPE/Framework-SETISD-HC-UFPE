@@ -1,0 +1,6 @@
+- [x] 1.1 Criar o modelo e a migração, com a versão 1 dos registros já concluídos. Verificar *upgrade* e *downgrade* (07/12). **Pendente:** alinhamento com a Dupla C sobre o uso da mesma tabela para o laudo final e aprovação na revisão cruzada.
+- [x] 1.2 Gravar a versão 1 na conclusão da macroscopia. Verificar que copiar e imprimir usam a versão vigente.
+- [x] 1.3 Implementar correções com motivo obrigatório, `versao_anterior_id` e `SUBSTITUIDO`. Verificar a imutabilidade das anteriores e o 403 sem `macroscopia:corrigir_laudo`.
+- [x] 1.4 Criar o histórico de versões com comparação no detalhe. Verificar autor, data/hora e motivo de cada versão.
+- [x] 1.5 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
+- [x] 1.6 Conferir no navegador (07/12): correção pela bancada, diferenças por linha e detalhe do caso com a versão vigente.

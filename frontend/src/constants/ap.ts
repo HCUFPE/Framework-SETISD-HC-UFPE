@@ -4,6 +4,7 @@
  */
 import type { BadgeVariant } from '../components/Badge.vue';
 import type {
+  ColoracaoEspecial,
   CodStatusItemAghu,
   EtapaCodigo,
   OrigemAtendimento,
@@ -264,6 +265,18 @@ export const TIPOS_NAO_CONFORMIDADE: Record<TipoNaoConformidadeCodigo, string> =
 
 /** Ordem de exibição do catálogo de não conformidades. */
 export const ORDEM_TIPOS_NAO_CONFORMIDADE = Object.keys(TIPOS_NAO_CONFORMIDADE) as TipoNaoConformidadeCodigo[];
+/** Motivos da lista padronizada oferecidos na bancada de Macroscopia (mesma lista do backend). */
+export const MOTIVOS_NC_BANCADA: TipoNaoConformidadeCodigo[] = [
+  'QUANTIDADE_FRASCOS_DIVERGENTE',
+  'NUMERACAO_FRASCOS_DIVERGENTE',
+  'PECAS_NAO_DESCRITAS',
+  'EXAME_NAO_CORRESPONDE_MATERIAL',
+  'LATERALIDADE_DIVERGENTE',
+  'FALTA_DESCRICAO_FRASCO',
+  'IDENTIFICACAO_ILEGIVEL',
+  'ACONDICIONAMENTO_INADEQUADO',
+  'OUTROS',
+];
 
 /** Solução sugerida para tipos de não conformidade que a têm no formulário do setor. */
 export const SOLUCOES_NAO_CONFORMIDADE: Partial<Record<TipoNaoConformidadeCodigo, string>> = {
@@ -362,3 +375,27 @@ export const SETOR_RECEPCAO = 'Recepção';
  */
 export const DIAS_ALERTA_PENDENTE = 1;
 
+/**
+ * Catálogo PROVISÓRIO de colorações especiais, igual a `src/helpers/clivagem_helper.py`, até a lista
+ * oficial do SAP. A bancada usa o catálogo que vem do backend; este serve ao mock e aos nomes na árvore.
+ */
+export const CATALOGO_COLORACOES: ColoracaoEspecial[] = [
+  { codigo: 'PAS', nome: 'PAS' },
+  { codigo: 'PAS_DIASTASE', nome: 'PAS com diastase' },
+  { codigo: 'GIEMSA', nome: 'Giemsa' },
+  { codigo: 'ZIEHL_NEELSEN', nome: 'Ziehl-Neelsen' },
+  { codigo: 'GROCOTT', nome: 'Grocott' },
+  { codigo: 'TRICROMICO_MASSON', nome: 'Tricrômico de Masson' },
+  { codigo: 'RETICULINA', nome: 'Reticulina' },
+  { codigo: 'AZUL_ALCIAN', nome: 'Azul de Alcian' },
+  { codigo: 'PERLS', nome: 'Perls (ferro)' },
+  { codigo: 'VERMELHO_CONGO', nome: 'Vermelho Congo' },
+  { codigo: 'MUCICARMIM', nome: 'Mucicarmim' },
+  { codigo: 'FONTANA_MASSON', nome: 'Fontana-Masson' },
+  { codigo: 'WARTHIN_STARRY', nome: 'Warthin-Starry' },
+  { codigo: 'GRAM', nome: 'Gram' },
+  { codigo: 'VERHOEFF', nome: 'Verhoeff (fibras elásticas)' },
+];
+export const NOMES_COLORACOES: Record<string, string> = Object.fromEntries(CATALOGO_COLORACOES.map((c) => [c.codigo, c.nome]));
+/** Colorações de lâmina: a H&E de rotina mais as especiais (mesmos códigos do backend). */
+export const NOMES_COLORACOES_LAMINA: Record<string, string> = { HE: 'H&E', ...NOMES_COLORACOES };

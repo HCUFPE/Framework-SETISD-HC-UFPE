@@ -225,6 +225,13 @@ export interface ItemMaterial {
   descricao?: string;
   /** Número da amostra no AGHU (apenas amostras-raiz recebidas). */
   numeroAmostraAghu?: string;
+  /** Cassete (`BLOCO`) da clivagem: fragmentos de 1 a 10 ou “Vários”. */
+  quantidadeFragmentos?: number | null;
+  fragmentosVarios?: boolean;
+  /** Códigos do catálogo de colorações especiais; a H&E é implícita. */
+  coloracoesEspeciais?: string[];
+  /** Lâmina (`LAMINA`) do Processamento: coloração em código (`HE`, `GIEMSA`…). */
+  coloracao?: string;
   origem: OrigemItemMaterial;
   status: StatusItemMaterial;
   criadoPor: Responsavel;
@@ -352,6 +359,8 @@ export interface CasoAp {
   conferencia?: ConferenciaRecebimento;
   etapas: CasoEtapa[];
   registros: RegistroEtapa[];
+  /** Versões do laudo macroscópico, da 1 à vigente (add-macroscopy-report). */
+  laudoMacroscopico?: LaudoMacroscopicoVersao[];
   materiais: ItemMaterial[];
   ihqs: ExameIhq[];
   naoConformidades: NaoConformidade[];
@@ -548,6 +557,312 @@ export interface CasoElegivelIhq {
   status: StatusCaso;
   elegivel: boolean;
   motivoInelegivel?: string;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Macroscopia (change add-macroscopy-worklist)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Filtro da fila da bancada (`GET /api/ap/macroscopia/fila?situacao=`). */
+export type SituacaoFilaMacroscopia = 'PENDENTE' | 'EM_ANDAMENTO' | 'TODAS';
+
+/** Ocorrência reaberta por retorno; o tipo separa o retorno técnico do retorno por erro (11/11). */
+export interface RetornoEtapa {
+  codigo: string;
+  tipo: 'TECNICO' | 'ERRO';
+  rotulo: string;
+  motivo: string | null;
+}
+
+/** Linha da fila da Macroscopia: resumo do caso, da solicitação e da ocorrência ativa. */
+export interface ItemFilaMacroscopia {
+  numeroInterno: string;
+  tipoExame: TipoCasoPrincipal;
+  status: StatusCaso;
+  codigoSolicitacao: string;
+  nomePaciente: string;
+  prontuario: string;
+  procedimento: string;
+  /** Descrições do material de cada amostra, como vieram do AGHU. */
+  materiais: string[];
+  quantidadeAmostras: number;
+  urgente: boolean;
+  dataSolicitacao: string;
+  dataEntradaSap: string;
+  /** Desde quando o caso está na etapa (encaminhamento pela Recepção). */
+  naEtapaDesde: string;
+  situacao: Extract<StatusEtapaCaso, 'PENDENTE' | 'EM_ANDAMENTO'>;
+  iniciadaEm?: string | null;
+  responsavel?: Responsavel | null;
+  /** Retorno técnico (revisão da peça) ou por erro (regularização após devolução), para o selo. */
+  retorno?: RetornoEtapa | null;
+}
+
+/** Resposta da chegada na bancada; `registrada = false` quando o caso já estava em andamento. */
+export interface ResultadoChegadaMacroscopia {
+  registrada: boolean;
+  ocorrencia: CasoEtapa;
+  assumidoPor?: Responsavel | null;
+  caso: CasoAp;
+}
+
+/** Rota inicial do processamento indicada na macroscopia (`registro_macroscopia.rota_processamento`). */
+export type RotaProcessamento = 'HISTOTECNICO' | 'MANUAL';
+
+/** Amostra recebida: item-raiz da árvore de materiais, com número e descrição do material vindos do AGHU. */
+export interface AmostraMacroscopia {
+  /** `codigo` do item da amostra (`ApItemMaterial`); chave da descrição e pai dos cassetes. */
+  codigoAmostra: string;
+  numeroAmostra: string;
+  descricaoMaterial: string;
+}
+
+/** Motivo de uma amostra sem cassete; sem cassete nem motivo, a macroscopia não conclui. */
+export type JustificativaSemCassete = 'MATERIAL_EM_FIXADOR' | 'MATERIAL_INSUFICIENTE';
+
+/** Cassete da clivagem: item `BLOCO` filho da amostra, com letra na sequência do caso. */
+export interface CasseteMacroscopia {
+  /** Código interno opaco do item (`ap_itens_material.codigo`). */
+  codigo: string;
+  codigoAmostra: string;
+  /** Letra no caso (A, B…), com subdivisão opcional (B1, B2…). */
+  rotulo: string;
+  quantidadeFragmentos: number | null;
+  /** Mais de 10 fragmentos (18/11). */
+  fragmentosVarios: boolean;
+  descricao: string | null;
+  coloracoesEspeciais: string[];
+  ocorrenciaMacroscopiaId: number;
+  criadoPor: Responsavel;
+  criadoEm: string;
+}
+
+/** Coloração especial do catálogo (provisório até a lista oficial do SAP). */
+export interface ColoracaoEspecial {
+  codigo: string;
+  nome: string;
+}
+
+/** Descrição macroscópica de uma amostra (11/11: a descrição é por amostra). */
+export interface DescricaoAmostraMacroscopia extends AmostraMacroscopia {
+  texto: string;
+  justificativaSemCassete?: JustificativaSemCassete | null;
+  /** Máscara aplicada (só referência; o texto foi copiado). */
+  mascaraTextoId?: number | null;
+  /** Retrato dos cassetes gravado na conclusão. */
+  cassetes?: Pick<CasseteMacroscopia, 'codigo' | 'rotulo' | 'quantidadeFragmentos' | 'fragmentosVarios' | 'descricao' | 'coloracoesEspeciais'>[];
+}
+
+/** Registro da macroscopia (`registro_macroscopia`) em rascunho ou concluído. */
+export interface RegistroMacroscopia {
+  id: number;
+  casoNumero: string;
+  casoEtapaId: number;
+  situacao: 'RASCUNHO' | 'CONCLUIDO';
+  /** Controle otimista: a próxima gravação deve informar esta versão. */
+  versao: number;
+  tipoMaterial: string | null;
+  descricoesAmostras: DescricaoAmostraMacroscopia[];
+  /** Texto do laudo confirmado na conclusão, guardado no sistema (D1). */
+  descricaoMacroscopica: string | null;
+  sobraEmFixador: boolean | null;
+  pesoGramas: number | null;
+  medidas: string | null;
+  rotaProcessamento: RotaProcessamento | null;
+  responsavel: Responsavel;
+  criadoEm: string;
+  atualizadoEm: string;
+  registradoEm: string | null;
+}
+
+/** Dados da tela da bancada (`GET /api/ap/macroscopia/registro?numero=`). */
+export interface BancadaMacroscopia {
+  caso: Pick<
+    CasoAp,
+    'numeroInterno' | 'tipoExame' | 'status' | 'etapaAtual' | 'urgente' | 'procedimento' | 'quantidade' | 'dataEntradaSap' | 'solicitacao'
+  >;
+  amostras: AmostraMacroscopia[];
+  ocorrencia: CasoEtapa | null;
+  registro: RegistroMacroscopia | null;
+  /** Falso quando o caso não foi assumido, já foi concluído ou está bloqueado. */
+  editavel: boolean;
+  /** Cassetes ativos do caso, ordenados pelo rótulo. */
+  cassetes: CasseteMacroscopia[];
+  /** Versões do laudo; copiar e imprimir usam a vigente. */
+  laudos: LaudoMacroscopicoVersao[];
+  catalogoColoracoes: ColoracaoEspecial[];
+  justificativasSemCassete: { codigo: JustificativaSemCassete; rotulo: string }[];
+}
+
+/** Formulário do registro; `versao = 0` quando ainda não há registro para a ocorrência. */
+export interface RegistroMacroscopiaInput {
+  numeroInterno: string;
+  versao: number;
+  tipoMaterial: string | null;
+  descricoesAmostras: { codigoAmostra: string; texto: string; justificativaSemCassete: JustificativaSemCassete | null; mascaraTextoId?: number | null }[];
+  sobraEmFixador: boolean | null;
+  pesoGramas: number | null;
+  medidas: string | null;
+  rotaProcessamento: RotaProcessamento | null;
+}
+
+/** Campos editáveis de um cassete; fragmentos de 1 a 10 ou “Vários”, nunca os dois. */
+export interface CasseteCamposInput {
+  quantidadeFragmentos: number | null;
+  fragmentosVarios: boolean;
+  descricao: string | null;
+  coloracoesEspeciais: string[];
+}
+
+/** Novo cassete; sem rótulo, o sistema sugere a próxima letra do caso. */
+export interface NovoCasseteInput extends Partial<CasseteCamposInput> {
+  numeroInterno: string;
+  codigoAmostra: string;
+  rotulo?: string;
+}
+
+/** Alteração de cassete (rótulo para subdividir ou corrigir). */
+export interface AlterarCasseteInput extends CasseteCamposInput {
+  numeroInterno: string;
+  codigo: string;
+  rotulo: string;
+}
+
+/** Resposta das operações de clivagem: a lista atualizada de cassetes do caso. */
+export interface ClivagemMacroscopia {
+  cassetes: CasseteMacroscopia[];
+  criados?: number;
+}
+
+/** Conclusão: o formulário mais o texto do laudo confirmado. */
+export interface ConcluirMacroscopiaInput extends RegistroMacroscopiaInput {
+  textoLaudo: string;
+}
+
+// --- Processamento técnico (change add-technical-processing) -----------------------------
+
+/** Lâmina gerada no Processamento: `ApItemMaterial` do tipo `LAMINA`, filha do cassete. */
+export interface LaminaProcessamento {
+  codigo: string;
+  codigoCassete: string;
+  /** `A.1`, `A.2`, `B1.1`: cassete de origem e ordem da lâmina no cassete. */
+  rotulo: string;
+  rotuloCassete: string;
+  sequencia: number;
+  /** Código do catálogo (`HE` ou coloração especial). */
+  coloracao: string;
+  ocorrenciaProcessamentoId: number;
+  criadoPor: Responsavel;
+  criadoEm: string;
+}
+
+/** Bancada do Processamento: caso, dados da macro, cassetes e lâminas. */
+export interface BancadaProcessamento {
+  caso: BancadaMacroscopia['caso'];
+  amostras: AmostraMacroscopia[];
+  ocorrencia: CasoEtapa | null;
+  /** Última passagem concluída pelo Processamento (responsável e data/hora da conclusão). */
+  ultimaConclusao: CasoEtapa | null;
+  /** Falso quando o caso não foi assumido, já foi concluído, está bloqueado ou não é HP. */
+  editavel: boolean;
+  macroscopia: {
+    tipoMaterial: string | null;
+    rotaProcessamento: RotaProcessamento | null;
+    sobraEmFixador: boolean | null;
+    responsavel: Responsavel;
+    registradoEm: string | null;
+  } | null;
+  cassetes: CasseteMacroscopia[];
+  laminas: LaminaProcessamento[];
+  /** H&E e colorações especiais, em código. */
+  catalogoColoracoes: ColoracaoEspecial[];
+}
+
+/** Resposta das operações de lâmina: a lista atualizada (e quantas a sugestão criou). */
+export interface LaminasProcessamento {
+  laminas: LaminaProcessamento[];
+  criadas?: number;
+}
+
+export interface NovaLaminaInput {
+  numeroInterno: string;
+  codigoCassete: string;
+  coloracao: string;
+}
+
+// --- Não conformidade e retornos na Macroscopia (change add-macroscopy-return-flow) ------
+
+/** A resposta sobre o AGHU decide o desfecho: devolver (não salvou) ou cancelar o exame (já salvou). */
+export interface NaoConformidadeMacroscopiaInput {
+  numeroInterno: string;
+  tipo: TipoNaoConformidadeCodigo;
+  descricao?: string | null;
+  observacao?: string | null;
+  macroSalvaNoAghu: boolean;
+}
+
+export interface ResultadoNaoConformidadeMacroscopia {
+  desfecho: 'DEVOLVER_RECEPCAO' | 'CANCELAR_EXAME';
+  caso: CasoAp;
+}
+
+// --- Laudo macroscópico versionado (change add-macroscopy-report) ------------------------
+
+/** Versão do laudo (`registro_diagnostico`); a vigente é a única não substituída. */
+export interface LaudoMacroscopicoVersao {
+  id: number;
+  casoNumero: string;
+  tipo: 'LAUDO_MACROSCOPICO';
+  casoEtapaId: number | null;
+  registroMacroscopiaId: number | null;
+  versao: number;
+  versaoAnteriorId: number | null;
+  texto: string;
+  autor: Responsavel;
+  registradoEm: string;
+  motivoCorrecao: string | null;
+  status: 'CONCLUIDO' | 'SUBSTITUIDO';
+}
+
+export interface CorrecaoLaudoInput {
+  numeroInterno: string;
+  texto: string;
+  motivo: string;
+  /** Versão vigente lida; se outra correção entrou antes, o servidor responde 409. */
+  versaoVigente: number;
+}
+
+export interface LaudoMacroscopicoVersoes {
+  vigente: LaudoMacroscopicoVersao;
+  versoes: LaudoMacroscopicoVersao[];
+}
+
+// --- Máscaras de texto da macroscopia (change add-macroscopy-text-masks) -----------------
+
+/** Lacuna `{{nome}}` (digitar) ou `{{nome: opção 1 | opção 2}}` (escolher). */
+export interface LacunaMascara {
+  nome: string;
+  opcoes: string[];
+}
+
+export interface MascaraTexto {
+  id: number;
+  nome: string;
+  tipoMaterial: string;
+  etapa: 'MACROSCOPIA';
+  texto: string;
+  lacunas: LacunaMascara[];
+  ativo: boolean;
+  criadoPor: Responsavel;
+  criadoEm: string;
+  atualizadoPor: Responsavel;
+  atualizadoEm: string;
+}
+
+export interface MascaraInput {
+  nome: string;
+  tipoMaterial: string;
+  texto: string;
 }
 
 /** Item da fila de trabalho da Microscopia: caso HP em microscopia, sem o payload completo. */

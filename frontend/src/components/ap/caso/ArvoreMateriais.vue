@@ -8,7 +8,11 @@
       >
         <component :is="icones[item.tipoItem]" class="h-5 w-5 shrink-0 text-gray-500" aria-hidden="true" />
         <span class="font-bold tabular-nums text-gray-900">{{ item.codigo }}</span>
-        <span class="text-gray-700">{{ item.rotulo }}</span>
+        <span class="text-gray-700">{{ item.tipoItem === 'BLOCO' ? `Cassete ${item.rotulo}` : item.tipoItem === 'LAMINA' ? `Lâmina ${item.rotulo}` : item.rotulo }}</span>
+        <span v-if="item.tipoItem === 'LAMINA' && item.coloracao" class="text-xs text-gray-600">{{ NOMES_COLORACOES_LAMINA[item.coloracao] ?? item.coloracao }}</span>
+        <span v-if="item.tipoItem === 'BLOCO' && textoFragmentos(item)" class="text-xs text-gray-600">{{ textoFragmentos(item) }}</span>
+        <span v-if="item.coloracoesEspeciais?.length" class="text-xs text-gray-600">{{ item.coloracoesEspeciais.map((c) => NOMES_COLORACOES[c] ?? c).join(', ') }}</span>
+        <span v-if="item.tipoItem === 'BLOCO' && item.descricao" class="basis-full text-xs text-gray-500">{{ item.descricao }}</span>
         <Badge v-if="item.origem !== 'ROTINA'" variant="info" size="sm">{{ ORIGENS_ITEM[item.origem] }}</Badge>
         <span class="ml-auto text-xs text-gray-500">{{ formatarDataHora(item.criadoEm) }} · {{ item.criadoPor.nome }}</span>
         <span v-if="item.codigo === destaque" class="sr-only">(item lido)</span>
@@ -22,10 +26,12 @@
 import type { Component } from 'vue';
 import { BeakerIcon, CubeIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from '@heroicons/vue/24/outline';
 import Badge from '../../Badge.vue';
+import { NOMES_COLORACOES, NOMES_COLORACOES_LAMINA } from '../../../constants/ap';
 import { formatarDataHora } from '../../../helpers/formato';
+import { textoFragmentos } from '../../../helpers/laudoMacroscopia';
 import type { ItemMaterial, OrigemItemMaterial, TipoItemMaterial } from '../../../types/ap';
 
-/** Árvore recursiva amostra → bloco/cell-block → lâmina. */
+/** Árvore recursiva amostra → bloco/cell-block → lâmina; o cassete (BLOCO) mostra fragmentos e colorações. */
 withDefaults(defineProps<{ itens: ItemMaterial[]; nivel?: number; destaque?: string }>(), { nivel: 0, destaque: undefined });
 
 const icones: Record<TipoItemMaterial, Component> = {

@@ -13,6 +13,14 @@ from .providers.implementations.paciente_csv_provider import PacienteCsvProvider
 from .resources.database import get_aghu_db_session, get_app_db_session
 from .providers.implementations.reception_sqlite_provider import ReceptionSqliteProvider
 from .providers.interfaces.reception_provider_interface import ReceptionProviderInterface
+from .providers.implementations.caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from .providers.implementations.macroscopia_sqlite_provider import MacroscopiaSqliteProvider
+from .providers.interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
+from .providers.implementations.mascara_sqlite_provider import MascaraSqliteProvider
+from .providers.interfaces.mascara_provider_interface import MascaraProviderInterface
+from .providers.implementations.processamento_sqlite_provider import ProcessamentoSqliteProvider
+from .providers.interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 
 
 def get_reception_provider(
@@ -20,6 +28,34 @@ def get_reception_provider(
 ) -> ReceptionProviderInterface:
     """Monta provider de estado AP usando a sessão local da aplicação."""
     return ReceptionSqliteProvider(session)
+
+
+def get_caso_etapa_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> CasoEtapaProviderInterface:
+    """Monta provider de `caso_etapa` na mesma sessão local usada pelos demais providers AP."""
+    return CasoEtapaSqliteProvider(session)
+
+
+def get_macroscopia_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> MacroscopiaProviderInterface:
+    """Monta provider dos registros de macroscopia na mesma sessão local."""
+    return MacroscopiaSqliteProvider(session)
+
+
+def get_mascara_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> MascaraProviderInterface:
+    """Monta provider das máscaras de texto na mesma sessão local."""
+    return MascaraSqliteProvider(session)
+
+
+def get_processamento_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> ProcessamentoProviderInterface:
+    """Monta provider das lâminas do Processamento na mesma sessão local."""
+    return ProcessamentoSqliteProvider(session)
 
 # 1. Funções "getter" simples e independentes (privadas por convenção)
 def _get_paciente_postgres_provider(

@@ -1,0 +1,29 @@
+## MODIFIED Requirements
+
+### Requirement: Catálogo explícito e evolutivo de permissões
+
+O catálogo SHALL conceder somente permissões explícitas para operações existentes e SHALL distinguir consulta, execução, alteração e aprovação quando esses fluxos forem implementados. O catálogo SHALL evoluir junto com cada módulo; uma matriz global completa SHALL NOT bloquear a conclusão desta mudança. Operações ainda inexistentes SHALL permanecer sem endpoint e sem concessão.
+
+#### Scenario: Operação futura sem concessão
+
+- **WHEN** um módulo futuro introduz uma operação ainda não incluída no catálogo
+- **THEN** o backend nega a operação por padrão até que ela seja definida e receba uma permissão explícita
+- **AND** a falta de uma matriz global completa não bloqueia os módulos já implementados
+
+#### Scenario: Consulta de devoluções pela Recepção
+
+- **WHEN** uma identidade possui o perfil `RECEPCIONISTA` ou `COORDENACAO_ADMINISTRADOR`
+- **THEN** o catálogo concede `devolucoes:consultar` para listar rejeições e devoluções existentes
+- **AND** concede `devolucoes:alterar_situacao` para atualizar sua situação
+- **AND** outros perfis não recebem essas permissões por consequência da consulta de casos
+
+#### Scenario: Permissões da Macroscopia
+
+- **WHEN** uma identidade possui o perfil `PROFISSIONAL_MACROSCOPIA`, `MEDICO_RESIDENTE` ou `PATOLOGISTA_PRECEPTOR`
+- **THEN** o catálogo concede `macroscopia:registrar` e `macroscopia:concluir`
+- **AND** `COORDENACAO_ADMINISTRADOR` não recebe essas permissões de forma implícita
+
+#### Scenario: Recepcionista tenta assumir caso na Macroscopia
+
+- **WHEN** um usuário apenas com `RECEPCIONISTA` chama a chegada na Macroscopia
+- **THEN** o servidor responde 403
