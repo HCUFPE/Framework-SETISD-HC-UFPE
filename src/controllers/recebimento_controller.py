@@ -1,3 +1,13 @@
+"""
+Regras da Recepção: lista de solicitações, conferência, recebimento, não conformidade e impressões.
+
+Segue os casos de uso UC001 a UC008 de docs/especificacao/03-casos-uso.md:
+- cada tipo de exame da solicitação (HP, CO, IHQ, CG, CCV) é recebido inteiro, com todas as
+  suas amostras e o checklist único completo; não há recebimento parcial de amostras;
+- a não conformidade antes do recebimento vale para os exames ainda não recebidos da
+  solicitação e não gera nº interno;
+- o nº interno segue o padrão da planilha, `SIGLA-0000/AA` (RF005).
+"""
 import logging
 import re
 from datetime import date, datetime, timezone
@@ -9,27 +19,43 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.audit_helper import registrar_auditoria
-from ..helpers.etiqueta_helper import interpretar_codigo_lido
-from ..models.exame import STATUS_DEVOLVIDO, STATUS_RECEBIDO
+from ..helpers.etiqueta_helper import interpretar_codigo_lido, interpretar_etiqueta_interna
+from ..models.exame import (
+    ACAO_DEVOLUCAO,
+    IMPRESSAO_ETIQUETA,
+    IMPRESSAO_FICHA,
+    IMPRESSAO_TERMO_NC,
+    MOMENTO_ANTES_RECEBIMENTO,
+    SITUACAO_NC_AGUARDANDO,
+)
 from ..providers.interfaces.recebimento_provider_interface import RecebimentoProviderInterface
 from ..providers.interfaces.solicitacao_provider_interface import SolicitacaoProviderInterface
 
 logger = logging.getLogger("recebimento")
 
-BANCADA_HP = "HP"
-BANCADA_CO = "CO"
-BANCADA_IHQ = "IHQ"
+TIPO_HP = "HP"
+TIPO_CO = "CO"
+TIPO_IHQ = "IHQ"
+ORDEM_DOS_TIPOS = ("CO", "HP", "IHQ", "CG", "CCV")
 ORIGEM_PACIENTE_EXTERNO = "Paciente Externo"
 CATEGORIA_AUDITORIA = "NEGOCIO_CLINICO"
 # O ano do nº interno segue o calendário do hospital, não o UTC.
 FUSO_HOSPITAL = ZoneInfo("America/Recife")
 ITENS_CHECKLIST = ("sigla_confere", "descricao_confere", "recipientes_confere")
 PADRAO_REFERENCIA_HP = re.compile(r"^HP-\d{4}/[1-9]\d*$")
+# Exame de origem de cada tipo, em ordem de preferência (RF013, RF024).
+TIPOS_DE_ORIGEM = {TIPO_IHQ: ("HP", "CG", "CCV"), TIPO_HP: (TIPO_CO,)}
+
 SITUACAO_AGUARDANDO = "AGUARDANDO"
 SITUACAO_PARCIAL = "PARCIAL"
 SITUACAO_RECEBIDA = "RECEBIDA"
 SITUACAO_DEVOLVIDA = "DEVOLVIDA"
 SITUACAO_BLOQUEADA = "BLOQUEADA"
+
+
+def _erro(codigo_http: int, detalhe: str) -> HTTPException:
+    """Cria a HTTPException no formato padrão `{"detail": ...}`."""
+    return HTTPException(status_code=codigo_http, detail=detalhe)
 
 
 def _agora() -> datetime:
@@ -40,6 +66,11 @@ def _agora() -> datetime:
 def _ano_do_hospital(momento: datetime) -> int:
     """Retorna o ano do momento informado no fuso do hospital."""
     return momento.astimezone(FUSO_HOSPITAL).year
+
+
+def _hoje() -> date:
+    """Retorna a data de hoje no fuso do hospital."""
+    return _agora().astimezone(FUSO_HOSPITAL).date()
 
 
 def _calcular_idade(data_nascimento: Optional[str], hoje: date) -> Optional[int]:
@@ -53,17 +84,39 @@ def _calcular_idade(data_nascimento: Optional[str], hoje: date) -> Optional[int]
     return hoje.year - nascimento.year - ((hoje.month, hoje.day) < (nascimento.month, nascimento.day))
 
 
-def _formatar_momento(momento: datetime) -> str:
+def _formatar_momento(momento: Optional[datetime]) -> Optional[str]:
     """Formata o momento em ISO 8601 UTC. O SQLite devolve datas sem fuso, sempre em UTC."""
+    if momento is None:
+        return None
     if momento.tzinfo is None:
         momento = momento.replace(tzinfo=timezone.utc)
     return momento.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _paciente(solicitacao: Dict[str, Any]) -> Dict[str, Any]:
+    """Dados do paciente lidos do AGHU. Nunca são gravados no banco local."""
+    return {
+        "nome": solicitacao["nome_paciente"],
+        "prontuario": solicitacao["prontuario"],
+        "data_nascimento": solicitacao["data_nascimento"],
+        "idade": _calcular_idade(solicitacao["data_nascimento"], _hoje()),
+    }
+
+
+def _ordem_do_tipo(tipo: str) -> int:
+    """Posição do tipo na tela: CO primeiro (urgente), depois HP, IHQ, CG e CCV."""
+    return ORDEM_DOS_TIPOS.index(tipo) if tipo in ORDEM_DOS_TIPOS else len(ORDEM_DOS_TIPOS)
+
+
+# ---------------------------------------------------------------------------
+# Leitura da solicitação
+# ---------------------------------------------------------------------------
+
+
 def _itens_das_bancadas(
     solicitacao: Dict[str, Any], bancadas: Dict[str, Dict[str, str]]
 ) -> List[Dict[str, Any]]:
-    """Mantém só os itens de laboratórios mapeados, acrescentando bancada e prefixo."""
+    """Mantém só os itens de laboratórios mapeados, acrescentando tipo (`bancada`) e prefixo."""
     return [
         {**item, **bancadas[item["codigo_lab"]]}
         for item in solicitacao["itens"]
@@ -71,85 +124,31 @@ def _itens_das_bancadas(
     ]
 
 
-def _exame_para_resposta(exame: Dict[str, Any]) -> Dict[str, Any]:
-    """Formata um exame para a resposta da API."""
-    resposta = {
-        "numero_interno": exame["numero_interno"],
-        "tipo": exame["tipo"],
-        "status": exame["status"],
-        "urgente": exame["urgente"],
-        "recebido_por": exame["recebido_por"],
-        "recebido_em": _formatar_momento(exame["recebido_em"]),
-    }
-    if "amostras" in exame:
-        resposta["amostras"] = exame["amostras"]
-    return resposta
+def _itens_por_tipo(itens: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Agrupa os itens por tipo de exame, na ordem de exibição."""
+    grupos: Dict[str, List[Dict[str, Any]]] = {}
+    for item in sorted(itens, key=lambda item: (_ordem_do_tipo(item["bancada"]), item["numero_amostra"])):
+        grupos.setdefault(item["bancada"], []).append(item)
+    return grupos
 
 
-async def _resolver_solicitacao(
-    codigo: str, provider: SolicitacaoProviderInterface
-) -> Tuple[Dict[str, Any], Optional[int]]:
+def _prefixo_do_exame(itens: List[Dict[str, Any]], siglas: Dict[str, Dict[str, Any]]) -> str:
     """
-    Interpreta o código lido e busca a solicitação.
-
-    Retorna a solicitação e o número da amostra lida. Responde 422 se o formato for inválido
-    e 404 se a solicitação ou a amostra não existirem.
+    Prefixo da sequência do exame: o da sigla, quando todas as amostras usam a mesma sigla com
+    prefixo próprio (ex.: `HD` para `HPDER`); senão, o do laboratório.
     """
-    interpretado = interpretar_codigo_lido(codigo)
-    if interpretado is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Código lido inválido: {codigo.strip()}. Bipe a etiqueta da solicitação.",
-        )
-    codigo_solicitacao, numero_amostra = interpretado
-
-    # Só `None` significa que a solicitação não existe. Falhas de leitura chegam como
-    # HTTPException (503) levantada pelo provider e seguem direto para o cliente.
-    solicitacao = await provider.obter_solicitacao_por_codigo(codigo_solicitacao)
-    if solicitacao is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Solicitação {codigo.strip()} não encontrada no AGHU.",
-        )
-    if numero_amostra is not None and not any(
-        item["numero_amostra"] == numero_amostra for item in solicitacao["itens"]
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Amostra {numero_amostra} não encontrada na solicitação {codigo_solicitacao}.",
-        )
-    return solicitacao, numero_amostra
+    proprios = {(siglas.get(item["sigla_exame"]) or {}).get("prefixo") for item in itens}
+    if len(proprios) == 1 and None not in proprios:
+        return proprios.pop()
+    return itens[0]["prefixo"]
 
 
-async def _exigir_itens_das_bancadas(
-    solicitacao: Dict[str, Any], recebimento_provider: RecebimentoProviderInterface
-) -> List[Dict[str, Any]]:
-    """Retorna os itens das bancadas configuradas ou responde 422 se não houver nenhum."""
-    bancadas = await recebimento_provider.listar_bancadas()
-    itens = _itens_das_bancadas(solicitacao, bancadas)
-    if not itens:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"A solicitação {solicitacao['codigo']} não tem itens da Anatomia Patológica "
-                "(HP, CO, IHQ, CG ou CCV)."
-            ),
-        )
-    return itens
-
-
-def _numero_recebido_por_tipo(exames: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Retorna o nº interno de cada tipo que já foi recebido na solicitação."""
-    return {
-        exame["tipo"]: exame["numero_interno"]
-        for exame in exames
-        if exame["status"] == STATUS_RECEBIDO
-    }
-
-
-def _status_anterior_por_tipo(exames: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Retorna o último status registrado para cada tipo, para a trilha de auditoria."""
-    return {exame["tipo"]: exame["status"] for exame in exames}
+def _procedimento_sugerido(itens: List[Dict[str, Any]], siglas: Dict[str, Dict[str, Any]]) -> Optional[int]:
+    """Procedimento que sai da sigla (UC002), quando todas as amostras levam ao mesmo."""
+    procedimentos = {(siglas.get(item["sigla_exame"]) or {}).get("procedimento_id") for item in itens}
+    if len(procedimentos) == 1 and None not in procedimentos:
+        return procedimentos.pop()
+    return None
 
 
 def _motivo_de_bloqueio(
@@ -160,18 +159,110 @@ def _motivo_de_bloqueio(
     """Retorna por que a amostra não pode ser recebida, ou None se ela puder."""
     configuracao = status_item.get(item["cod_status_item"])
     if configuracao is None:
-        return (
-            f"Status {item['cod_status_item']} não configurado no sistema. "
-            "Registre a não conformidade."
-        )
+        return f"Status {item['cod_status_item']} não configurado no sistema."
     if not configuracao["permite_recebimento"]:
-        return (
-            f"Item {configuracao['descricao']} no AGHU não pode ser recebido. "
-            "Se o frasco chegou, registre a não conformidade."
-        )
+        return f"Item {configuracao['descricao']} no AGHU não pode ser recebido."
     if not solicitacao["prontuario"] and solicitacao["origem"] != ORIGEM_PACIENTE_EXTERNO:
-        return "Prontuário ausente no AGHU. Registre a não conformidade."
+        return "Prontuário ausente no AGHU."
     return None
+
+
+def _bloqueio_do_exame(
+    itens: List[Dict[str, Any]],
+    solicitacao: Dict[str, Any],
+    status_item: Dict[str, Dict[str, Any]],
+) -> Optional[str]:
+    """Primeira amostra que impede o recebimento do exame inteiro, ou None se todas puderem."""
+    for item in itens:
+        motivo = _motivo_de_bloqueio(item, solicitacao, status_item)
+        if motivo:
+            return f"Amostra {item['numero_amostra']}: {motivo} Registre a não conformidade."
+    return None
+
+
+async def _resolver_solicitacao(
+    codigo: str,
+    solicitacao_provider: SolicitacaoProviderInterface,
+    recebimento_provider: RecebimentoProviderInterface,
+) -> Tuple[Dict[str, Any], Optional[int]]:
+    """
+    Interpreta o código lido (etiqueta do AGHU ou etiqueta interna) e busca a solicitação.
+
+    Retorna a solicitação e o número da amostra lida. Responde 422 se o formato for inválido
+    e 404 se a solicitação, o exame ou a amostra não existirem.
+    """
+    interna = interpretar_etiqueta_interna(codigo)
+    if interna is not None:
+        numero_interno, numero_amostra = interna
+        exame = await recebimento_provider.obter_exame_por_numero_interno(numero_interno)
+        if exame is None:
+            raise _erro(status.HTTP_404_NOT_FOUND, f"Exame {numero_interno} não encontrado.")
+        codigo_solicitacao = exame["codigo_solicitacao"]
+    else:
+        interpretado = interpretar_codigo_lido(codigo)
+        if interpretado is None:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"Código lido inválido: {codigo.strip()}. Bipe a etiqueta da solicitação.",
+            )
+        codigo_solicitacao, numero_amostra = interpretado
+
+    # Só `None` significa que a solicitação não existe. Falhas de leitura chegam como
+    # HTTPException (503) levantada pelo provider e seguem direto para o cliente.
+    solicitacao = await solicitacao_provider.obter_solicitacao_por_codigo(codigo_solicitacao)
+    if solicitacao is None:
+        raise _erro(status.HTTP_404_NOT_FOUND, f"Solicitação {codigo_solicitacao} não encontrada no AGHU.")
+    if numero_amostra is not None and not any(
+        item["numero_amostra"] == numero_amostra for item in solicitacao["itens"]
+    ):
+        raise _erro(
+            status.HTTP_404_NOT_FOUND,
+            f"Amostra {numero_amostra} não encontrada na solicitação {codigo_solicitacao}.",
+        )
+    return solicitacao, numero_amostra
+
+
+async def _exigir_itens_das_bancadas(
+    solicitacao: Dict[str, Any], recebimento_provider: RecebimentoProviderInterface
+) -> List[Dict[str, Any]]:
+    """Retorna os itens dos tipos configurados ou responde 422 se não houver nenhum."""
+    itens = _itens_das_bancadas(solicitacao, await recebimento_provider.listar_bancadas())
+    if not itens:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"A solicitação {solicitacao['codigo']} não tem exames da Anatomia Patológica "
+            "(HP, CO, IHQ, CG ou CCV).",
+        )
+    return itens
+
+
+def _situacao(
+    tipos: Dict[str, List[Dict[str, Any]]],
+    recebidos: Dict[str, Dict[str, Any]],
+    pendencias: List[Dict[str, Any]],
+    solicitacao: Dict[str, Any],
+    status_item: Dict[str, Dict[str, Any]],
+) -> str:
+    """Resume em que ponto a solicitação está (seção 3.10 do modelo de dados)."""
+    if recebidos and all(tipo in recebidos for tipo in tipos):
+        return SITUACAO_RECEBIDA
+    if recebidos:
+        return SITUACAO_PARCIAL
+    if pendencias:
+        return SITUACAO_DEVOLVIDA
+    if all(_bloqueio_do_exame(itens, solicitacao, status_item) for itens in tipos.values()):
+        return SITUACAO_BLOQUEADA
+    return SITUACAO_AGUARDANDO
+
+
+def _solicitacao_urgente(exames: List[Dict[str, Any]], tipos: Dict[str, Any]) -> bool:
+    """Regra única de urgência: exame gravado como urgente ou exame de CO (RF021)."""
+    return any(exame["urgente"] for exame in exames) or TIPO_CO in tipos
+
+
+# ---------------------------------------------------------------------------
+# Listas controladas
+# ---------------------------------------------------------------------------
 
 
 async def listar_motivos(provider: RecebimentoProviderInterface) -> List[Dict[str, Any]]:
@@ -183,39 +274,27 @@ async def listar_procedimentos_hp(provider: RecebimentoProviderInterface) -> Lis
     """Lista os procedimentos de HP ativos."""
     return await provider.listar_procedimentos_hp()
 
-def _solicitacao_urgente(exames: List[Dict[str, Any]], itens: List[Dict[str, Any]]) -> bool:
-    """Regra única de urgência: exame gravado como urgente ou amostra de CO (CARE-RF007)."""
-    return any(exame["urgente"] for exame in exames) or any(
-        item["bancada"] == BANCADA_CO for item in itens
-    )
 
-def _situacao_na_lista(
-    recebiveis: int, recebidos: Dict[str, str], exames: List[Dict[str, Any]]
-) -> str:
-    """Resume em que ponto a solicitação está, a partir das amostras e dos exames registrados."""
-    if recebiveis == 0:
-        return SITUACAO_RECEBIDA if recebidos else SITUACAO_BLOQUEADA
-    if recebidos:
-        return SITUACAO_PARCIAL
-    if any(exame["status"] == STATUS_DEVOLVIDO for exame in exames):
-        return SITUACAO_DEVOLVIDA
-    return SITUACAO_AGUARDANDO
+# ---------------------------------------------------------------------------
+# Lista inicial (UC001)
+# ---------------------------------------------------------------------------
 
 
 def _resumo_para_lista(
     solicitacao: Dict[str, Any],
     exames: List[Dict[str, Any]],
+    pendencias: List[Dict[str, Any]],
     bancadas: Dict[str, Dict[str, str]],
     status_item: Dict[str, Dict[str, Any]],
     hoje: date,
 ) -> Dict[str, Any]:
     """Monta a linha de uma solicitação na lista inicial da Recepção."""
-    itens = _itens_das_bancadas(solicitacao, bancadas)
-    recebidos = _numero_recebido_por_tipo(exames)
+    tipos = _itens_por_tipo(_itens_das_bancadas(solicitacao, bancadas))
+    recebidos = {exame["tipo"]: exame for exame in exames}
     recebiveis = sum(
-        item["bancada"] not in recebidos
-        and _motivo_de_bloqueio(item, solicitacao, status_item) is None
-        for item in itens
+        len(itens)
+        for tipo, itens in tipos.items()
+        if tipo not in recebidos and _bloqueio_do_exame(itens, solicitacao, status_item) is None
     )
     return {
         "codigo": solicitacao["codigo"],
@@ -225,15 +304,16 @@ def _resumo_para_lista(
             "prontuario": solicitacao["prontuario"],
             "idade": _calcular_idade(solicitacao["data_nascimento"], hoje),
         },
-        "urgente": _solicitacao_urgente(exames, itens),
+        "urgente": _solicitacao_urgente(exames, tipos),
         "origem": solicitacao["origem"],
         "especialidade": solicitacao["especialidade"],
         "unidade": solicitacao["unidade"],
-        "bancadas": sorted({item["bancada"] for item in itens}),
-        "total_amostras": len(itens),
+        "bancadas": list(tipos),
+        "total_amostras": sum(len(itens) for itens in tipos.values()),
         "amostras_recebiveis": recebiveis,
-        "numeros_internos": sorted(recebidos.values()),
-        "situacao": _situacao_na_lista(recebiveis, recebidos, exames),
+        "numeros_internos": [exame["numero_interno"] for exame in exames],
+        "motivo_devolucao": pendencias[-1]["motivo"] if pendencias else None,
+        "situacao": _situacao(tipos, recebidos, pendencias, solicitacao, status_item),
     }
 
 
@@ -260,7 +340,7 @@ async def listar_solicitacoes(
         if somente_recebiveis
         else None
     )
-    # O filtro de bancada vira os códigos de laboratório daquela bancada (vazio se ela não existir).
+    # O filtro de tipo vira os códigos de laboratório daquele tipo (vazio se ele não existir).
     filtros_por_coluna = {
         coluna: valor.strip() for coluna, valor in (filtros or {}).items() if valor and valor.strip()
     }
@@ -268,11 +348,7 @@ async def listar_solicitacoes(
     codigos_lab_filtro = (
         None
         if bancada_filtrada is None
-        else [
-            codigo
-            for codigo, dados in bancadas.items()
-            if dados["bancada"] == bancada_filtrada.upper()
-        ]
+        else [codigo for codigo, dados in bancadas.items() if dados["bancada"] == bancada_filtrada.upper()]
     )
     consulta = {
         "filtros": filtros_por_coluna,
@@ -280,16 +356,12 @@ async def listar_solicitacoes(
         "ordenar_por": ordenar_por,
         "direcao": direcao,
     }
-    # A prioridade da fila é decidida antes da paginação: solicitações com CO ainda não recebido
-    # vêm primeiro. Quando o usuário escolhe uma ordenação, ela vale no lugar da prioridade.
-    # Os argumentos extras vão por posição, como os demais.
+    # UC001: Congelação ainda não recebida no topo. Com uma ordenação escolhida, ela vale no lugar.
     codigos_lab_urgentes: List[str] = []
     ja_recebidas: List[str] = []
     if not ordenar_por:
-        codigos_lab_urgentes = [
-            codigo for codigo, dados in bancadas.items() if dados["bancada"] == BANCADA_CO
-        ]
-        ja_recebidas = await recebimento_provider.listar_codigos_com_exame_recebido(BANCADA_CO)
+        codigos_lab_urgentes = [codigo for codigo, dados in bancadas.items() if dados["bancada"] == TIPO_CO]
+        ja_recebidas = await recebimento_provider.listar_codigos_com_exame_recebido(TIPO_CO)
     resultado = await solicitacao_provider.listar_solicitacoes(
         pagina,
         por_pagina,
@@ -299,14 +371,16 @@ async def listar_solicitacoes(
         ja_recebidas,
         consulta,
     )
-    
-    exames_por_codigo: Dict[str, List[Dict[str, Any]]] = {}
-    for exame in await recebimento_provider.listar_exames_das_solicitacoes(
-        [solicitacao["codigo"] for solicitacao in resultado["solicitacoes"]]
-    ):
-        exames_por_codigo.setdefault(exame["codigo_solicitacao"], []).append(exame)
 
-    hoje = _agora().astimezone(FUSO_HOSPITAL).date()
+    codigos = [solicitacao["codigo"] for solicitacao in resultado["solicitacoes"]]
+    exames_por_codigo: Dict[str, List[Dict[str, Any]]] = {}
+    for exame in await recebimento_provider.listar_exames_das_solicitacoes(codigos):
+        exames_por_codigo.setdefault(exame["codigo_solicitacao"], []).append(exame)
+    pendencias_por_codigo: Dict[str, List[Dict[str, Any]]] = {}
+    for registro in await recebimento_provider.listar_nao_conformidades_pendentes_das_solicitacoes(codigos):
+        pendencias_por_codigo.setdefault(registro["codigo_solicitacao"], []).append(registro)
+
+    hoje = _hoje()
     return {
         "pagina": pagina,
         "por_pagina": por_pagina,
@@ -316,6 +390,7 @@ async def listar_solicitacoes(
             _resumo_para_lista(
                 solicitacao,
                 exames_por_codigo.get(solicitacao["codigo"], []),
+                pendencias_por_codigo.get(solicitacao["codigo"], []),
                 bancadas,
                 status_item,
                 hoje,
@@ -325,36 +400,101 @@ async def listar_solicitacoes(
     }
 
 
-def _exame_detalhado(exame: Dict[str, Any]) -> Dict[str, Any]:
-    """Formata para os detalhes um exame com tudo o que foi gravado sobre ele."""
-    return {
-        **_exame_para_resposta(exame),
+# ---------------------------------------------------------------------------
+# Conferência (UC002, UC003, UC006)
+# ---------------------------------------------------------------------------
+
+
+def _exame_recebido_para_resposta(exame: Dict[str, Any]) -> Dict[str, Any]:
+    """Formata um exame recebido para as respostas da API."""
+    resposta = {
+        "id": exame["id"],
+        "numero_interno": exame["numero_interno"],
+        "tipo": exame["tipo"],
+        "urgente": exame["urgente"],
+        "etapa_atual": exame["etapa_atual"],
         "quantidade_pecas": exame["quantidade_pecas"],
-        "procedimento": exame["procedimento"],
         "referencia_hp": exame["referencia_hp"],
-        "amostras": [
+        "recebido_por": exame["recebido_por"],
+        "recebido_em": _formatar_momento(exame["recebido_em"]),
+    }
+    if "procedimento" in exame:
+        resposta["procedimento"] = exame["procedimento"]
+        resposta["numero_exame_origem"] = exame["numero_exame_origem"]
+    if "amostras" in exame:
+        resposta["amostras"] = [
             {
-                **amostra,
+                **{chave: valor for chave, valor in amostra.items() if chave != "conferencia"},
                 "conferencia": (
                     {
                         "conferido_por": amostra["conferencia"]["conferido_por"],
                         "conferido_em": _formatar_momento(amostra["conferencia"]["conferido_em"]),
                     }
-                    if amostra["conferencia"]
+                    if amostra.get("conferencia")
                     else None
                 ),
             }
             for amostra in exame["amostras"]
-        ],
-        "nao_conformidades": [
+        ]
+    return resposta
+
+
+def _nao_conformidade_para_resposta(registro: Dict[str, Any]) -> Dict[str, Any]:
+    """Formata uma não conformidade para as respostas da API."""
+    return {
+        "id": registro["id"],
+        "codigo_solicitacao": registro["codigo_solicitacao"],
+        "identificacao_material": registro["identificacao_material"],
+        "tipo_exame": registro["tipo_exame"],
+        "momento": registro["momento"],
+        "acao": registro["acao"],
+        "motivo": registro["motivo"],
+        "detalhamento": registro["detalhamento"],
+        "numero_cmce": registro["numero_cmce"],
+        "medico_solicitante": registro["medico_solicitante"],
+        "situacao": registro["situacao"],
+        "resolvida_por": registro["resolvida_por"],
+        "resolvida_em": _formatar_momento(registro["resolvida_em"]),
+        "registrado_por": registro["registrado_por"],
+        "registrado_em": _formatar_momento(registro["registrado_em"]),
+    }
+
+
+def _exame_para_conferencia(
+    tipo: str,
+    itens: List[Dict[str, Any]],
+    recebido: Optional[Dict[str, Any]],
+    solicitacao: Dict[str, Any],
+    status_item: Dict[str, Dict[str, Any]],
+    siglas: Dict[str, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Monta o bloco de um exame (tipo) na tela de conferência."""
+    gravadas = {amostra["numero_amostra"]: amostra for amostra in (recebido or {}).get("amostras", [])}
+    bloqueio = None if recebido else _bloqueio_do_exame(itens, solicitacao, status_item)
+    siglas_do_exame = sorted({item["sigla_exame"] for item in itens})
+    return {
+        "tipo": tipo,
+        "prefixo": _prefixo_do_exame(itens, siglas),
+        "codigo_lab": itens[0]["codigo_lab"],
+        "nome_exame": itens[0]["nome_exame"],
+        "siglas": siglas_do_exame,
+        "recebivel": recebido is None and bloqueio is None,
+        "motivo_bloqueio": bloqueio,
+        "recebido": _exame_recebido_para_resposta(recebido) if recebido else None,
+        "procedimento_sugerido_id": _procedimento_sugerido(itens, siglas),
+        "amostras": [
             {
-                **registro,
-                "registrado_em": _formatar_momento(registro["registrado_em"]),
-                "resolvida_em": (
-                    _formatar_momento(registro["resolvida_em"]) if registro["resolvida_em"] else None
-                ),
+                "numero_amostra": item["numero_amostra"],
+                "sigla_exame": item["sigla_exame"],
+                "nome_exame": item["nome_exame"],
+                "descricao_material": item["descricao_material"],
+                "exige_descricao": not item["descricao_material"],
+                "material_informado": (gravadas.get(item["numero_amostra"]) or {}).get("descricao_informada"),
+                "cod_status_item": item["cod_status_item"],
+                "status_item_exame": item["status_item_exame"],
+                "motivo_bloqueio": _motivo_de_bloqueio(item, solicitacao, status_item),
             }
-            for registro in exame["nao_conformidades"]
+            for item in itens
         ],
     }
 
@@ -364,379 +504,321 @@ async def obter_solicitacao(
     solicitacao_provider: SolicitacaoProviderInterface,
     recebimento_provider: RecebimentoProviderInterface,
 ) -> Dict[str, Any]:
-    """Monta a tela de conferência: paciente, clínica e amostras das bancadas."""
-    solicitacao, numero_amostra_lida = await _resolver_solicitacao(codigo, solicitacao_provider)
-    itens = await _exigir_itens_das_bancadas(solicitacao, recebimento_provider)
+    """Monta a tela de conferência: paciente, clínica, um bloco por exame e o histórico."""
+    solicitacao, numero_amostra_lida = await _resolver_solicitacao(
+        codigo, solicitacao_provider, recebimento_provider
+    )
+    tipos = _itens_por_tipo(await _exigir_itens_das_bancadas(solicitacao, recebimento_provider))
     status_item = await recebimento_provider.listar_status_item()
-    exames = await recebimento_provider.listar_historico_da_solicitacao(solicitacao["codigo"])
-    recebidos = _numero_recebido_por_tipo(exames)
-    gravadas = {
-        amostra["numero_amostra"]: amostra
-        for exame in exames
-        if exame["status"] == STATUS_RECEBIDO
-        for amostra in exame["amostras"]
-    }
+    siglas = await recebimento_provider.listar_siglas()
+    historico = await recebimento_provider.listar_historico_da_solicitacao(solicitacao["codigo"])
+    nao_conformidades = await recebimento_provider.listar_nao_conformidades_da_solicitacao(
+        solicitacao["codigo"]
+    )
+    recebidos = {exame["tipo"]: exame for exame in historico}
+    pendencias = [registro for registro in nao_conformidades if registro["situacao"] == SITUACAO_NC_AGUARDANDO]
 
-    amostras = []
-    for item in itens:
-        gravada = gravadas.get(item["numero_amostra"])
-        conferencia = gravada["conferencia"] if gravada else None
-        if item["bancada"] in recebidos:
-            motivo_bloqueio = f"Exame {recebidos[item['bancada']]} já recebido."
-        else:
-            motivo_bloqueio = _motivo_de_bloqueio(item, solicitacao, status_item)
-        amostras.append(
-            {
-                "numero_amostra": item["numero_amostra"],
-                "bancada": item["bancada"],
-                "codigo_lab": item["codigo_lab"],
-                "sigla_exame": item["sigla_exame"],
-                "nome_exame": item["nome_exame"],
-                "descricao_material": item["descricao_material"],
-                "exige_descricao": not item["descricao_material"],
-                "cod_status_item": item["cod_status_item"],
-                "status_item_exame": item["status_item_exame"],
-                "recebivel": motivo_bloqueio is None,
-                "motivo_bloqueio": motivo_bloqueio,
-                "recebida": bool(gravada and gravada["recebida"]),
-                "material_informado": gravada["descricao_informada"] if gravada else None,
-                "conferencia": (
-                    {
-                        "conferido_por": conferencia["conferido_por"],
-                        "conferido_em": _formatar_momento(conferencia["conferido_em"]),
-                    }
-                    if conferencia
-                    else None
-                ),
-            }
-        )
-
-    recebiveis = sum(amostra["recebivel"] for amostra in amostras)
-    hoje = _agora().astimezone(FUSO_HOSPITAL).date()
     return {
         "codigo": solicitacao["codigo"],
-        "situacao": _situacao_na_lista(recebiveis, recebidos, exames),
-        "urgente": _solicitacao_urgente(exames, itens),
+        "situacao": _situacao(tipos, recebidos, pendencias, solicitacao, status_item),
+        "urgente": _solicitacao_urgente(historico, tipos),
         "numero_amostra_lida": numero_amostra_lida,
         "data_solicitacao": solicitacao["data_solicitacao"],
-        "paciente": {
-            "nome": solicitacao["nome_paciente"],
-            "prontuario": solicitacao["prontuario"],
-            "data_nascimento": solicitacao["data_nascimento"],
-            "idade": _calcular_idade(solicitacao["data_nascimento"], hoje),
-        },
+        "paciente": _paciente(solicitacao),
         "origem": solicitacao["origem"],
         "especialidade": solicitacao["especialidade"],
         "convenio": solicitacao["convenio"],
         "unidade": solicitacao["unidade"],
         "informacoes_clinica": solicitacao["informacoes_clinica"],
-        "amostras": amostras,
-        "exames": [_exame_detalhado(exame) for exame in exames],
-    }
-
-def _falha_de_recebimento(
-    tipo: str,
-    itens: List[Dict[str, Any]],
-    marcadas: Dict[int, Dict[str, Any]],
-    codigo_http: int,
-    detalhe: str,
-) -> Dict[str, Any]:
-    """Monta o registro de um exame da bancada que não foi gravado, com as amostras afetadas."""
-    return {
-        "tipo": tipo,
-        "amostras": sorted(
-            item["numero_amostra"]
-            for item in itens
-            if item["bancada"] == tipo and item["numero_amostra"] in marcadas
-        ),
-        "codigo_http": codigo_http,
-        "detail": detalhe,
+        "exames": [
+            _exame_para_conferencia(tipo, itens, recebidos.get(tipo), solicitacao, status_item, siglas)
+            for tipo, itens in tipos.items()
+        ],
+        "nao_conformidades": [_nao_conformidade_para_resposta(registro) for registro in nao_conformidades],
     }
 
 
-async def _gravar_exame_isolado(
-    dados_exame: Dict[str, Any],
-    usuario: str,
-    momento: datetime,
-    recebimento_provider: RecebimentoProviderInterface,
-) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[int, str]]]:
-    """
-    Grava um único exame em transação própria.
+# ---------------------------------------------------------------------------
+# Recebimento (UC005, UC006)
+# ---------------------------------------------------------------------------
 
-    Retorna (exame gravado, None) em caso de sucesso ou (None, (código HTTP, mensagem)) em caso
-    de falha, para que o erro de um exame não impeça a gravação dos demais.
-    """
-    try:
-        gravados = await recebimento_provider.registrar_recebimento([dados_exame], usuario, momento)
-        return gravados[0], None
-    except HTTPException as erro:
-        return None, (erro.status_code, str(erro.detail))
-    except Exception:
-        logger.exception(
-            "Falha inesperada ao gravar o exame %s da solicitação %s.",
-            dados_exame["tipo"],
-            dados_exame["codigo_solicitacao"],
-        )
-        return None, (
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Erro interno ao gravar o exame {dados_exame['tipo']}. Nada foi gravado para ele.",
-        )
 
-def _validar_marcacoes(
-    marcacoes: List[Dict[str, Any]],
-    itens: List[Dict[str, Any]],
-    solicitacao: Dict[str, Any],
-    status_item: Dict[str, Dict[str, Any]],
-) -> Dict[int, Dict[str, Any]]:
-    """Valida as amostras enviadas e retorna as marcadas para recebimento, por número."""
-    numeros = [marcacao["numero_amostra"] for marcacao in marcacoes]
-    if len(numeros) != len(set(numeros)):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A mesma amostra foi enviada mais de uma vez.",
-        )
+def _tipo_de_origem(
+    tipo: str, tipos_no_pedido: List[str], recebidos: Dict[str, Dict[str, Any]]
+) -> Optional[str]:
+    """Tipo do exame de origem a vincular: recebido junto ou já recebido na solicitação."""
+    for candidato in TIPOS_DE_ORIGEM.get(tipo, ()):
+        if candidato in tipos_no_pedido or candidato in recebidos:
+            return candidato
+    return None
 
-    itens_por_numero = {item["numero_amostra"]: item for item in itens}
-    marcadas: Dict[int, Dict[str, Any]] = {}
-    for marcacao in marcacoes:
-        numero = marcacao["numero_amostra"]
-        item = itens_por_numero.get(numero)
-        if item is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"A amostra {numero} não pertence às bancadas desta solicitação.",
+
+def _validar_descricoes(
+    tipo: str, itens: List[Dict[str, Any]], descricoes: List[Dict[str, Any]]
+) -> Dict[int, str]:
+    """Exige o material do frasco nas amostras sem descrição no AGHU e retorna as informadas."""
+    numeros = {item["numero_amostra"] for item in itens}
+    informadas: Dict[int, str] = {}
+    for descricao in descricoes:
+        numero = descricao["numero_amostra"]
+        if numero not in numeros:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"A amostra {numero} não pertence ao exame {tipo} desta solicitação.",
             )
-        if not marcacao["receber"]:
-            continue
-        motivo_bloqueio = _motivo_de_bloqueio(item, solicitacao, status_item)
-        if motivo_bloqueio:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Amostra {numero}: {motivo_bloqueio}",
+        texto = (descricao.get("descricao") or "").strip()
+        if texto:
+            informadas[numero] = texto
+    for item in itens:
+        if not item["descricao_material"] and item["numero_amostra"] not in informadas:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"Exame {tipo}: a amostra {item['numero_amostra']} está sem descrição no AGHU. "
+                "Informe o material do frasco.",
             )
-        if not item["descricao_material"] and not (marcacao.get("descricao_informada") or "").strip():
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"A amostra {numero} está sem descrição no AGHU. Informe o material do frasco.",
-            )
-        marcadas[numero] = marcacao
-
-    if not marcadas:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Marque ao menos uma amostra para receber.",
-        )
-    return marcadas
-
-
-def _validar_checklist(checklist: Dict[str, bool]) -> None:
-    """Exige os três itens do checklist, que vale para todo o recebimento (RF004)."""
-    if not all(checklist[campo] for campo in ITENS_CHECKLIST):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Conclua o checklist do recebimento antes de receber.",
-        )
+    return informadas
 
 
 async def _validar_dados_hp(
-    dados_hp: Optional[Dict[str, Any]], recebimento_provider: RecebimentoProviderInterface
-) -> Dict[str, Any]:
-    """Exige os dados de HP e confere o procedimento; respostas 422 não consomem número."""
-    if dados_hp is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Informe a quantidade de peças, a urgência e o procedimento do HP.",
+    pedido: Dict[str, Any], recebimento_provider: RecebimentoProviderInterface
+) -> None:
+    """Exige quantidade de peças e procedimento válidos no HP; respostas 422 não consomem número."""
+    if pedido.get("quantidade_pecas") is None or pedido.get("procedimento_id") is None:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Informe a quantidade de peças e o procedimento do HP.",
         )
-    if await recebimento_provider.obter_procedimento_hp(dados_hp["procedimento_id"]) is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Selecione um procedimento de HP válido.",
-        )
-    return dados_hp
+    if await recebimento_provider.obter_procedimento_hp(pedido["procedimento_id"]) is None:
+        raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, "Selecione um procedimento de HP válido.")
 
 
 def _validar_referencia_hp(referencia_hp: Optional[str]) -> Optional[str]:
-    """Confere o formato da referência da IHQ ao HP de origem, que é opcional."""
+    """Confere o formato da referência a um HP anterior ao sistema, que é opcional."""
     limpa = (referencia_hp or "").strip()
     if not limpa:
         return None
     if not PADRAO_REFERENCIA_HP.match(limpa):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Informe a referência do HP no formato HP-AAAA/N.",
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Informe a referência do HP no formato HP-AAAA/N.",
         )
     return limpa
 
 
-def _dados_comuns_do_exame(
-    tipo: str, ano: int, solicitacao: Dict[str, Any]
-) -> Dict[str, Any]:
-    """Monta os dados do exame copiados da solicitação do AGHU. O nome não é gravado."""
-    return {
-        "tipo": tipo,
-        "ano": ano,
-        "codigo_solicitacao": solicitacao["codigo"],
-        "prontuario": solicitacao["prontuario"],
-        "origem": solicitacao["origem"],
-        "especialidade": solicitacao["especialidade"],
-        "unidade": solicitacao["unidade"],
-    }
-
-
 def _dados_da_amostra(
-    item: Dict[str, Any],
-    marcacao: Optional[Dict[str, Any]],
-    checklist: Optional[Dict[str, bool]] = None,
+    item: Dict[str, Any], informada: Optional[str], checklist: Optional[Dict[str, bool]]
 ) -> Dict[str, Any]:
-    """
-    Monta a amostra com os dados relidos do AGHU; do cliente vêm só as marcações.
-
-    O checklist é único, e cada amostra recebida guarda o resultado na própria conferência.
-    """
-    informada = (marcacao.get("descricao_informada") or "").strip() if marcacao else ""
+    """Monta a amostra com os dados relidos do AGHU; do cliente vêm só checklist e material."""
     return {
         "numero_amostra": item["numero_amostra"],
         "bancada": item["bancada"],
         "sigla_exame": item["sigla_exame"],
         "nome_exame": item["nome_exame"],
         "descricao_material": item["descricao_material"],
-        "descricao_informada": informada if not item["descricao_material"] and informada else None,
+        "descricao_informada": informada if not item["descricao_material"] else None,
         "cod_status_item": item["cod_status_item"],
-        "recebida": marcacao is not None,
-        "conferencia": dict(checklist) if marcacao and checklist else None,
+        "conferencia": dict(checklist) if checklist else None,
     }
 
 
-async def receber_amostras(
+async def receber_exames(
     codigo: str,
-    marcacoes: List[Dict[str, Any]],
-    checklist: Dict[str, bool],
-    dados_hp: Optional[Dict[str, Any]],
-    referencia_hp: Optional[str],
+    pedidos: List[Dict[str, Any]],
     usuario: str,
     ip_origem: Optional[str],
     solicitacao_provider: SolicitacaoProviderInterface,
     recebimento_provider: RecebimentoProviderInterface,
     db: AsyncSession,
 ) -> Dict[str, Any]:
-    """Conclui o recebimento: um exame por bancada, com nº interno gerado em transação."""
-    solicitacao, _ = await _resolver_solicitacao(codigo, solicitacao_provider)
-    itens = await _exigir_itens_das_bancadas(solicitacao, recebimento_provider)
+    """
+    Recebe os exames escolhidos da solicitação, cada um inteiro, em uma única transação.
+
+    Valida tudo antes de gravar: nenhuma resposta de erro consome nº interno.
+    """
+    solicitacao, _ = await _resolver_solicitacao(codigo, solicitacao_provider, recebimento_provider)
+    tipos = _itens_por_tipo(await _exigir_itens_das_bancadas(solicitacao, recebimento_provider))
     status_item = await recebimento_provider.listar_status_item()
-    marcadas = _validar_marcacoes(marcacoes, itens, solicitacao, status_item)
-    _validar_checklist(checklist)
+    siglas = await recebimento_provider.listar_siglas()
 
-    tipos = sorted({item["bancada"] for item in itens if item["numero_amostra"] in marcadas})
-    existentes = await recebimento_provider.listar_exames_da_solicitacao(solicitacao["codigo"])
-    recebidos = _numero_recebido_por_tipo(existentes)
-    falhas: List[Dict[str, Any]] = []
-    for tipo in tipos:
-        if tipo in recebidos:
-            falhas.append(
-                _falha_de_recebimento(
-                    tipo,
-                    itens,
-                    marcadas,
-                    status.HTTP_409_CONFLICT,
-                    f"Solicitação já recebida: {recebidos[tipo]}.",
-                )
+    tipos_no_pedido = [pedido["tipo"] for pedido in pedidos]
+    if len(tipos_no_pedido) != len(set(tipos_no_pedido)):
+        raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, "O mesmo exame foi enviado mais de uma vez.")
+    for tipo in tipos_no_pedido:
+        if tipo not in tipos:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"A solicitação {solicitacao['codigo']} não tem exame {tipo}.",
             )
-    tipos = [tipo for tipo in tipos if tipo not in recebidos]
-    if not tipos:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Solicitação já recebida: {', '.join(recebidos[f['tipo']] for f in falhas)}.",
-        )
 
-    dados_hp_validos = (
-        await _validar_dados_hp(dados_hp, recebimento_provider) if BANCADA_HP in tipos else None
-    )
-    referencia_valida = _validar_referencia_hp(referencia_hp) if BANCADA_IHQ in tipos else None
+    existentes = await recebimento_provider.listar_exames_da_solicitacao(solicitacao["codigo"])
+    recebidos = {exame["tipo"]: exame for exame in existentes}
+    ja_recebidos = [recebidos[tipo]["numero_interno"] for tipo in tipos_no_pedido if tipo in recebidos]
+    if ja_recebidos:
+        raise _erro(status.HTTP_409_CONFLICT, f"Solicitação já recebida: {', '.join(ja_recebidos)}.")
 
     momento = _agora()
     ano = _ano_do_hospital(momento)
-    dados_exames = []
-    for tipo in tipos:
-        itens_do_tipo = [item for item in itens if item["bancada"] == tipo]
-        dados_exame = {
-            **_dados_comuns_do_exame(tipo, ano, solicitacao),
-            "prefixo": itens_do_tipo[0]["prefixo"],
+    dados_exames: List[Dict[str, Any]] = []
+    # O exame de origem é gravado antes do que aponta para ele.
+    for pedido in sorted(pedidos, key=lambda pedido: _ordem_do_tipo(pedido["tipo"])):
+        tipo = pedido["tipo"]
+        itens = tipos[tipo]
+        bloqueio = _bloqueio_do_exame(itens, solicitacao, status_item)
+        if bloqueio:
+            raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Exame {tipo}: {bloqueio}")
+
+        tipo_origem = _tipo_de_origem(tipo, tipos_no_pedido, recebidos)
+        # A IHQ recebida junto com o exame de origem não tem frasco próprio (UC006).
+        sem_frasco_proprio = tipo == TIPO_IHQ and tipo_origem in tipos_no_pedido
+        checklist = pedido.get("checklist")
+        checklist_completo = bool(checklist) and all(checklist[campo] for campo in ITENS_CHECKLIST)
+        if not checklist_completo and not sem_frasco_proprio:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"Conclua o checklist do exame {tipo} antes de receber.",
+            )
+        informadas = _validar_descricoes(tipo, itens, pedido.get("descricoes") or [])
+
+        dados = {
+            "tipo": tipo,
+            "prefixo": _prefixo_do_exame(itens, siglas),
+            "ano": ano,
+            "codigo_solicitacao": solicitacao["codigo"],
+            "prontuario": solicitacao["prontuario"],
+            "origem": solicitacao["origem"],
+            "especialidade": solicitacao["especialidade"],
+            "unidade": solicitacao["unidade"],
+            "urgente": True if tipo == TIPO_CO else bool(pedido.get("urgente")),
+            "vincular_ao_tipo": tipo_origem,
             "amostras": [
-                _dados_da_amostra(item, marcadas.get(item["numero_amostra"]), checklist)
-                for item in itens_do_tipo
+                _dados_da_amostra(
+                    item, informadas.get(item["numero_amostra"]), checklist if checklist_completo else None
+                )
+                for item in itens
             ],
         }
-        if tipo == BANCADA_HP:
-            dados_exame.update(dados_hp_validos)
-        elif tipo == BANCADA_CO:
-            dados_exame["urgente"] = True  # CARE-RF007: a congelação já entra como urgente.
-        elif tipo == BANCADA_IHQ:
-            dados_exame["referencia_hp"] = referencia_valida
-        dados_exames.append(dados_exame)
+        if tipo == TIPO_HP:
+            await _validar_dados_hp(pedido, recebimento_provider)
+            dados["quantidade_pecas"] = pedido["quantidade_pecas"]
+            dados["procedimento_id"] = pedido["procedimento_id"]
+        if tipo == TIPO_IHQ and tipo_origem is None:
+            dados["referencia_hp"] = _validar_referencia_hp(pedido.get("referencia_hp"))
+        dados_exames.append(dados)
 
-    # Cada exame é gravado em transação própria: uma falha não desfaz nem impede os demais.
-    gravados_com_dados: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
-    for dados_exame in dados_exames:
-        gravado, erro = await _gravar_exame_isolado(
-            dados_exame, usuario, momento, recebimento_provider
-        )
-        if gravado is not None:
-            gravados_com_dados.append((gravado, dados_exame))
-        elif erro is not None:
-            falhas.append(
-                _falha_de_recebimento(dados_exame["tipo"], itens, marcadas, erro[0], erro[1])
-            )
-
-    if not gravados_com_dados:
-        # Nada foi gravado: mantém o comportamento anterior, com o erro HTTP do primeiro exame.
-        raise HTTPException(
-            status_code=falhas[0]["codigo_http"],
-            detail="; ".join(falha["detail"] for falha in falhas),
-        )
+    gravados = await recebimento_provider.registrar_recebimento(dados_exames, usuario, momento)
 
     # A auditoria faz commit próprio, por isso só roda depois da transação de negócio.
-    status_anterior = _status_anterior_por_tipo(existentes)
-    for exame, dados_exame in gravados_com_dados:
-        resolvidas = exame["nao_conformidades_resolvidas"]
-        anteriores: Dict[str, Any] = {"status": status_anterior.get(exame["tipo"])}
-        if resolvidas:
-            anteriores["nao_conformidades_pendentes"] = resolvidas
+    for exame, pedido in zip(gravados, sorted(pedidos, key=lambda pedido: _ordem_do_tipo(pedido["tipo"]))):
         await registrar_auditoria(
             db=db,
             usuario=usuario,
             categoria=CATEGORIA_AUDITORIA,
-            acao="RECEBER_AMOSTRA",
+            acao="RECEBER_EXAME",
             recurso=f"exame:{exame['id']}",
-            dados_anteriores=anteriores,
+            dados_anteriores={
+                "situacao": "DEVOLVIDA" if exame["nao_conformidades_resolvidas"] else "AGUARDANDO",
+                "nao_conformidades_pendentes": exame["nao_conformidades_resolvidas"],
+            },
             dados_novos={
-                "status": exame["status"],
                 "numero_interno": exame["numero_interno"],
                 "tipo": exame["tipo"],
                 "codigo_solicitacao": exame["codigo_solicitacao"],
-                "quantidade_pecas": dados_exame.get("quantidade_pecas"),
-                "urgente": dados_exame.get("urgente"),
-                "procedimento_id": dados_exame.get("procedimento_id"),
-                "referencia_hp": dados_exame.get("referencia_hp"),
-                "checklist": checklist,
-                "amostras_recebidas": [
-                    amostra["numero_amostra"] for amostra in exame["amostras"] if amostra["recebida"]
-                ],
-                "nao_conformidades_resolvidas": resolvidas,
+                "urgente": exame["urgente"],
+                "quantidade_pecas": exame["quantidade_pecas"],
+                "procedimento_id": exame["procedimento_id"],
+                "exame_origem_id": exame["exame_origem_id"],
+                "referencia_hp": exame["referencia_hp"],
+                "checklist": pedido.get("checklist"),
+                "amostras": [amostra["numero_amostra"] for amostra in exame["amostras"]],
             },
             ip_origem=ip_origem,
         )
 
     return {
         "codigo": solicitacao["codigo"],
-        "exames": [_exame_para_resposta(exame) for exame, _ in gravados_com_dados],
-        "falhas": sorted(falhas, key=lambda falha: falha["tipo"]),
+        "exames": [_exame_recebido_para_resposta(exame) for exame in gravados],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Não conformidade (UC004)
+# ---------------------------------------------------------------------------
+
+
+async def _validar_motivo(
+    motivo_id: int, detalhamento: Optional[str], recebimento_provider: RecebimentoProviderInterface
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Confere o motivo e exige o detalhamento só quando o motivo pede ("Outra")."""
+    motivo = await recebimento_provider.obter_motivo(motivo_id)
+    if motivo is None:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Selecione um motivo de não conformidade válido.",
+        )
+    detalhamento_limpo = (detalhamento or "").strip() or None
+    if motivo["exige_detalhamento"] and not detalhamento_limpo:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"Descreva a não conformidade: o motivo \"{motivo['descricao']}\" exige detalhamento.",
+        )
+    return motivo, detalhamento_limpo
+
+
+async def _auditar_nao_conformidades(
+    gravadas: List[Dict[str, Any]],
+    motivo: Dict[str, Any],
+    usuario: str,
+    ip_origem: Optional[str],
+    db: AsyncSession,
+) -> None:
+    """Registra a auditoria de cada não conformidade gravada."""
+    for registro in gravadas:
+        await registrar_auditoria(
+            db=db,
+            usuario=usuario,
+            categoria=CATEGORIA_AUDITORIA,
+            acao="REGISTRAR_NAO_CONFORMIDADE",
+            recurso=f"nao_conformidade:{registro['id']}",
+            dados_anteriores=None,
+            dados_novos={
+                "codigo_solicitacao": registro["codigo_solicitacao"],
+                "identificacao_material": registro["identificacao_material"],
+                "tipo_exame": registro["tipo_exame"],
+                "momento": registro["momento"],
+                "acao": registro["acao"],
+                "motivo": motivo["descricao"],
+                "detalhamento": registro["detalhamento"],
+                "numero_cmce": registro["numero_cmce"],
+                "medico_solicitante": registro["medico_solicitante"],
+                "situacao": registro["situacao"],
+            },
+            ip_origem=ip_origem,
+        )
+
+
+def _registro_nc(motivo_id: int, detalhamento: Optional[str], numero_cmce: Optional[str],
+                 medico_solicitante: Optional[str], **campos: Any) -> Dict[str, Any]:
+    """Monta uma não conformidade antes do recebimento, com devolução à origem."""
+    return {
+        "codigo_solicitacao": None,
+        "identificacao_material": None,
+        "tipo_exame": None,
+        "exame_id": None,
+        "momento": MOMENTO_ANTES_RECEBIMENTO,
+        "acao": ACAO_DEVOLUCAO,
+        "motivo_id": motivo_id,
+        "detalhamento": detalhamento,
+        "numero_cmce": (numero_cmce or "").strip() or None,
+        "medico_solicitante": (medico_solicitante or "").strip() or None,
+        "situacao": SITUACAO_NC_AGUARDANDO,
+        **campos,
     }
 
 
 async def registrar_nao_conformidade(
     codigo: str,
     motivo_id: int,
-    observacao: str,
+    detalhamento: Optional[str],
     numero_cmce: Optional[str],
     medico_solicitante: Optional[str],
     usuario: str,
@@ -746,88 +828,258 @@ async def registrar_nao_conformidade(
     db: AsyncSession,
 ) -> Dict[str, Any]:
     """
-    Devolve à origem as bancadas ainda não recebidas, sem consumir nº interno.
+    Devolve à origem os exames ainda não recebidos da solicitação, sem consumir nº interno.
 
     Vale para qualquer status do AGHU, para que um frasco que chegou indevidamente
-    (ex.: item cancelado) possa ser devolvido com registro.
+    (ex.: item cancelado) possa ser devolvido com registro. Nada é registrado no AGHU.
     """
-    solicitacao, _ = await _resolver_solicitacao(codigo, solicitacao_provider)
-    itens = await _exigir_itens_das_bancadas(solicitacao, recebimento_provider)
-
-    motivo = await recebimento_provider.obter_motivo(motivo_id)
-    if motivo is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Selecione um motivo de não conformidade válido.",
-        )
-
-    observacao_limpa = observacao.strip()
-    if not observacao_limpa:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Informe a observação da não conformidade.",
-        )
-    numero_cmce_limpo = (numero_cmce or "").strip() or None
-    medico_limpo = (medico_solicitante or "").strip() or None
+    solicitacao, _ = await _resolver_solicitacao(codigo, solicitacao_provider, recebimento_provider)
+    tipos = _itens_por_tipo(await _exigir_itens_das_bancadas(solicitacao, recebimento_provider))
+    motivo, detalhamento_limpo = await _validar_motivo(motivo_id, detalhamento, recebimento_provider)
 
     existentes = await recebimento_provider.listar_exames_da_solicitacao(solicitacao["codigo"])
-    recebidos = _numero_recebido_por_tipo(existentes)
-    tipos = sorted({item["bancada"] for item in itens} - set(recebidos))
-    if not tipos:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Solicitação já recebida: {', '.join(recebidos.values())}.",
+    recebidos = {exame["tipo"]: exame["numero_interno"] for exame in existentes}
+    pendentes = [tipo for tipo in tipos if tipo not in recebidos]
+    if not pendentes:
+        raise _erro(
+            status.HTTP_409_CONFLICT,
+            f"Solicitação já recebida: {', '.join(recebidos.values())}. "
+            "Depois do recebimento, use o estorno ou o cancelamento.",
         )
 
-    momento = _agora()
-    ano = _ano_do_hospital(momento)
-    dados_exames = [
-        {
-            **_dados_comuns_do_exame(tipo, ano, solicitacao),
-            "amostras": [
-                _dados_da_amostra(item, None) for item in itens if item["bancada"] == tipo
-            ],
-        }
-        for tipo in tipos
+    registros = [
+        _registro_nc(
+            motivo_id,
+            detalhamento_limpo,
+            numero_cmce,
+            medico_solicitante,
+            codigo_solicitacao=solicitacao["codigo"],
+            tipo_exame=tipo,
+        )
+        for tipo in pendentes
     ]
-
-    gravados = await recebimento_provider.registrar_nao_conformidade(
-        dados_exames,
-        {
-            "motivo_id": motivo_id,
-            "observacao": observacao_limpa,
-            "numero_cmce": numero_cmce_limpo,
-            "medico_solicitante": medico_limpo,
-        },
-        usuario,
-        momento,
-    )
-
-    # A auditoria faz commit próprio, por isso só roda depois da transação de negócio.
-    status_anterior = _status_anterior_por_tipo(existentes)
-    for exame in gravados:
-        await registrar_auditoria(
-            db=db,
-            usuario=usuario,
-            categoria=CATEGORIA_AUDITORIA,
-            acao="REGISTRAR_NAO_CONFORMIDADE",
-            recurso=f"exame:{exame['id']}",
-            dados_anteriores={"status": status_anterior.get(exame["tipo"])},
-            dados_novos={
-                "status": STATUS_DEVOLVIDO,
-                "tipo": exame["tipo"],
-                "codigo_solicitacao": exame["codigo_solicitacao"],
-                "motivo": motivo["descricao"],
-                "observacao": observacao_limpa,
-                "numero_cmce": numero_cmce_limpo,
-                "medico_solicitante": medico_limpo,
-            },
-            ip_origem=ip_origem,
-        )
-
+    gravadas = await recebimento_provider.registrar_nao_conformidades(registros, usuario, _agora())
+    await _auditar_nao_conformidades(gravadas, motivo, usuario, ip_origem, db)
     return {
+        "id": gravadas[0]["id"],
         "codigo": solicitacao["codigo"],
         "motivo": motivo["descricao"],
-        "observacao": observacao_limpa,
-        "exames": [_exame_para_resposta(exame) for exame in gravados],
+        "detalhamento": detalhamento_limpo,
+        "tipos": pendentes,
+        "ids": [registro["id"] for registro in gravadas],
+    }
+
+
+async def registrar_nao_conformidade_sem_solicitacao(
+    identificacao_material: str,
+    tipo_exame: Optional[str],
+    motivo_id: int,
+    detalhamento: Optional[str],
+    numero_cmce: Optional[str],
+    medico_solicitante: Optional[str],
+    usuario: str,
+    ip_origem: Optional[str],
+    recebimento_provider: RecebimentoProviderInterface,
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    """Registra a ocorrência de material sem solicitação ou sem etiqueta do AGHU (UC004)."""
+    identificacao = identificacao_material.strip()
+    if not identificacao:
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Informe a identificação do material como ele chegou (paciente, origem e material).",
+        )
+    tipos_validos = {dados["bancada"] for dados in (await recebimento_provider.listar_bancadas()).values()}
+    if tipo_exame is not None and tipo_exame not in tipos_validos:
+        raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Tipo de exame inválido: {tipo_exame}.")
+    motivo, detalhamento_limpo = await _validar_motivo(motivo_id, detalhamento, recebimento_provider)
+
+    registro = _registro_nc(
+        motivo_id,
+        detalhamento_limpo,
+        numero_cmce,
+        medico_solicitante,
+        identificacao_material=identificacao,
+        tipo_exame=tipo_exame,
+    )
+    gravadas = await recebimento_provider.registrar_nao_conformidades([registro], usuario, _agora())
+    await _auditar_nao_conformidades(gravadas, motivo, usuario, ip_origem, db)
+    return {
+        "id": gravadas[0]["id"],
+        "codigo": None,
+        "motivo": motivo["descricao"],
+        "detalhamento": detalhamento_limpo,
+        "tipos": [tipo_exame] if tipo_exame else [],
+        "ids": [gravadas[0]["id"]],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Impressões: etiquetas, ficha de trabalho e termo (UC004, UC007, UC008)
+# ---------------------------------------------------------------------------
+
+
+async def _solicitacao_ou_none(
+    codigo: Optional[str], solicitacao_provider: SolicitacaoProviderInterface
+) -> Optional[Dict[str, Any]]:
+    """Relê a solicitação no AGHU para a impressão; None se não houver código."""
+    if not codigo:
+        return None
+    return await solicitacao_provider.obter_solicitacao_por_codigo(codigo)
+
+
+async def _exigir_exame(exame_id: int, recebimento_provider: RecebimentoProviderInterface) -> Dict[str, Any]:
+    """Retorna o exame ou responde 404."""
+    exame = await recebimento_provider.obter_exame(exame_id)
+    if exame is None:
+        raise _erro(status.HTTP_404_NOT_FOUND, "Exame não encontrado.")
+    return exame
+
+
+async def obter_exame_para_impressao(
+    exame_id: int,
+    solicitacao_provider: SolicitacaoProviderInterface,
+    recebimento_provider: RecebimentoProviderInterface,
+) -> Dict[str, Any]:
+    """
+    Dados da etiqueta e da ficha de trabalho. O nome do paciente é lido do AGHU na hora da
+    impressão e não é gravado (seção 1 do modelo de dados).
+    """
+    exame = await _exigir_exame(exame_id, recebimento_provider)
+    solicitacao = await _solicitacao_ou_none(exame["codigo_solicitacao"], solicitacao_provider)
+    fichas = await recebimento_provider.contar_impressoes(IMPRESSAO_FICHA, exame_id=exame_id)
+    etiquetas = await recebimento_provider.contar_impressoes(IMPRESSAO_ETIQUETA, exame_id=exame_id)
+    return {
+        **_exame_recebido_para_resposta(exame),
+        "codigo_solicitacao": exame["codigo_solicitacao"],
+        "origem": exame["origem"],
+        "especialidade": exame["especialidade"],
+        "unidade": exame["unidade"],
+        "paciente": _paciente(solicitacao) if solicitacao else {"nome": None, "prontuario": exame["prontuario"], "data_nascimento": None, "idade": None},
+        "informacoes_clinica": solicitacao["informacoes_clinica"] if solicitacao else None,
+        "ficha_impressa": fichas > 0,
+        "etiquetas_impressas": etiquetas,
+    }
+
+
+async def registrar_impressao_do_exame(
+    exame_id: int,
+    tipo: str,
+    numero_amostra: Optional[int],
+    usuario: str,
+    recebimento_provider: RecebimentoProviderInterface,
+) -> Dict[str, Any]:
+    """
+    Registra a impressão das etiquetas (todas ou a de uma amostra) ou da ficha de trabalho.
+
+    A ficha é impressa uma única vez (fluxo TO-BE, RF007); uma segunda tentativa responde 409.
+    """
+    exame = await _exigir_exame(exame_id, recebimento_provider)
+    amostra_id = None
+    if tipo == IMPRESSAO_FICHA:
+        if numero_amostra is not None:
+            raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, "A ficha de trabalho é do exame inteiro.")
+        if await recebimento_provider.contar_impressoes(IMPRESSAO_FICHA, exame_id=exame_id):
+            raise _erro(
+                status.HTTP_409_CONFLICT,
+                f"A ficha de trabalho do exame {exame['numero_interno']} já foi impressa.",
+            )
+        reimpressao = False
+    else:
+        if numero_amostra is not None:
+            amostra = next(
+                (amostra for amostra in exame["amostras"] if amostra["numero_amostra"] == numero_amostra),
+                None,
+            )
+            if amostra is None:
+                raise _erro(
+                    status.HTTP_404_NOT_FOUND,
+                    f"Amostra {numero_amostra} não encontrada no exame {exame['numero_interno']}.",
+                )
+            amostra_id = amostra["id"]
+        anteriores = await recebimento_provider.contar_impressoes(IMPRESSAO_ETIQUETA, exame_id=exame_id)
+        reimpressao = anteriores > 0
+
+    registro = await recebimento_provider.registrar_impressao(
+        {
+            "tipo": tipo,
+            "exame_id": exame_id,
+            "amostra_id": amostra_id,
+            "nao_conformidade_id": None,
+            "reimpressao": reimpressao,
+        },
+        usuario,
+        _agora(),
+    )
+    return {
+        "id": registro["id"],
+        "tipo": tipo,
+        "reimpressao": reimpressao,
+        "registrado_em": _formatar_momento(registro["registrado_em"]),
+    }
+
+
+async def obter_termo_nao_conformidade(
+    nao_conformidade_id: int,
+    solicitacao_provider: SolicitacaoProviderInterface,
+    recebimento_provider: RecebimentoProviderInterface,
+) -> Dict[str, Any]:
+    """
+    Dados do termo de não conformidade. A devolução da solicitação gera um registro por exame;
+    o termo reúne os registrados juntos.
+    """
+    registro = await recebimento_provider.obter_nao_conformidade(nao_conformidade_id)
+    if registro is None:
+        raise _erro(status.HTTP_404_NOT_FOUND, "Não conformidade não encontrada.")
+    tipos = [registro["tipo_exame"]] if registro["tipo_exame"] else []
+    solicitacao = None
+    if registro["codigo_solicitacao"]:
+        irmas = await recebimento_provider.listar_nao_conformidades_da_solicitacao(registro["codigo_solicitacao"])
+        tipos = [
+            irma["tipo_exame"]
+            for irma in irmas
+            if irma["registrado_em"] == registro["registrado_em"] and irma["tipo_exame"]
+        ]
+        solicitacao = await _solicitacao_ou_none(registro["codigo_solicitacao"], solicitacao_provider)
+    termos = await recebimento_provider.contar_impressoes(
+        IMPRESSAO_TERMO_NC, nao_conformidade_id=nao_conformidade_id
+    )
+    return {
+        **_nao_conformidade_para_resposta(registro),
+        "tipos": tipos,
+        "paciente": _paciente(solicitacao) if solicitacao else None,
+        "origem": solicitacao["origem"] if solicitacao else None,
+        "especialidade": solicitacao["especialidade"] if solicitacao else None,
+        "unidade": solicitacao["unidade"] if solicitacao else None,
+        "termos_impressos": termos,
+    }
+
+
+async def registrar_impressao_do_termo(
+    nao_conformidade_id: int,
+    usuario: str,
+    recebimento_provider: RecebimentoProviderInterface,
+) -> Dict[str, Any]:
+    """Registra a impressão do termo de não conformidade (pode ser reimpresso)."""
+    if await recebimento_provider.obter_nao_conformidade(nao_conformidade_id) is None:
+        raise _erro(status.HTTP_404_NOT_FOUND, "Não conformidade não encontrada.")
+    anteriores = await recebimento_provider.contar_impressoes(
+        IMPRESSAO_TERMO_NC, nao_conformidade_id=nao_conformidade_id
+    )
+    registro = await recebimento_provider.registrar_impressao(
+        {
+            "tipo": IMPRESSAO_TERMO_NC,
+            "exame_id": None,
+            "amostra_id": None,
+            "nao_conformidade_id": nao_conformidade_id,
+            "reimpressao": anteriores > 0,
+        },
+        usuario,
+        _agora(),
+    )
+    return {
+        "id": registro["id"],
+        "tipo": IMPRESSAO_TERMO_NC,
+        "reimpressao": anteriores > 0,
+        "registrado_em": _formatar_momento(registro["registrado_em"]),
     }

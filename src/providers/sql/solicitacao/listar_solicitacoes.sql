@@ -1,6 +1,6 @@
 -- Lista uma página de solicitações (RN-01: somente leitura).
 -- Filtra pelos laboratórios, pelo status e pelos filtros por coluna da tela, e traz todas as amostras das escolhidas.
--- Ordem: sem ordenação pedida, as prioritárias primeiro e depois da mais recente para a mais antiga.
+-- Ordem: sem ordenação pedida, as prioritárias primeiro e depois da mais antiga para a mais recente (UC001).
 -- Prioritária: tem amostra de laboratório urgente (CO) e não está entre as já recebidas.
 -- Com :ordenar_por, a coluna escolhida (e a direção) vale no lugar da prioridade; empates seguem por data.
 -- TODO: confirmar com a TI do hospital o schema da view e os tipos das colunas.
@@ -62,8 +62,8 @@ ordenadas AS (
                     THEN a.codigo_solicitacao END ASC,
                 CASE WHEN CAST(:ordenar_por AS TEXT) = 'codigo' AND CAST(:direcao AS TEXT) = 'desc'
                     THEN a.codigo_solicitacao END DESC,
-                a.data_ordem DESC,
-                a.codigo_solicitacao DESC
+                a.data_ordem ASC,
+                a.codigo_solicitacao ASC
         ) AS posicao
     FROM
         agrupadas a

@@ -1,6 +1,7 @@
 # tests/test_recebimento.py
 """
-Testes do recebimento e da conferência de amostras (RF003 a RF006).
+Testes da Recepção (UC001 a UC008): lista, conferência, recebimento do exame inteiro,
+nº interno, não conformidade e impressões.
 
 Usam somente data/solicitacoes_aghu_exemplo.csv, com dados inventados no layout da view real.
 """
@@ -9,7 +10,7 @@ import json
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import pytest
 import pytest_asyncio
@@ -20,7 +21,11 @@ from sqlalchemy import func, select, update
 from src.auth.auth import auth_handler
 from src.controllers import recebimento_controller
 from src.dependencies import _get_solicitacao_csv_provider
-from src.helpers.etiqueta_helper import interpretar_codigo_lido
+from src.helpers.etiqueta_helper import (
+    interpretar_codigo_lido,
+    interpretar_etiqueta_interna,
+    montar_codigo_etiqueta,
+)
 from src.main import app
 from src.models.audit_log import AuditLog
 from src.models.exame import (
@@ -29,11 +34,14 @@ from src.models.exame import (
     BancadaLaboratorio,
     ConferenciaAmostra,
     Exame,
+    Impressao,
+    MOTIVO_OUTRA,
     MOTIVOS_INICIAIS,
     NaoConformidade,
     PROCEDIMENTOS_HP_INICIAIS,
     SequenciaNumeroInterno,
     StatusItemAghu,
+    formatar_numero_interno,
 )
 from src.providers.implementations.solicitacao_csv_provider import SolicitacaoCsvProvider
 from src.providers.implementations.solicitacao_mapeamento import (
@@ -50,10 +58,11 @@ from src.resources.database import Base, DatabaseManager, get_app_db_session
 pytestmark = pytest.mark.asyncio
 
 USUARIO = "recepcao.teste"
-URL = "/api/recebimento/solicitacoes"
+BASE = "/api/recebimento"
+URL = f"{BASE}/solicitacoes"
 CSV_EXEMPLO = Path(__file__).parent.parent / "data" / "solicitacoes_aghu_exemplo.csv"
 
-CODIGO_6_DIGITOS = "100123"
+CODIGO_6_DIGITOS = "100123"  # HPDER: sequência própria (HD).
 SO_HP = "9000101"
 HP_TRES_AMOSTRAS = "9000102"
 CG_LIQUIDO = "9000103"
@@ -80,20 +89,32 @@ SOLICITACAO_POR_STATUS = {
     "CA": "9000122",
 }
 
-DADOS_HP = {"quantidade_pecas": 2, "urgente": False, "procedimento_id": 5}
+DADOS_HP = {"quantidade_pecas": 2, "procedimento_id": 5}
+ID_ANATOMOPATOLOGICO_GERAL = PROCEDIMENTOS_HP_INICIAIS.index("Anatomopatológico geral") + 1
 TEXTO_CLINICO_DO_EXEMPLO = "Texto clínico fictício"
 CHECKLIST = {"sigla_confere": True, "descricao_confere": True, "recipientes_confere": True}
+# Meio do ano em Recife: os números saem com o sufixo /26.
+MOMENTO_FIXO = datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc)
 
 
-def amostra(numero: int, receber: bool = True, **extras: Any) -> Dict[str, Any]:
-    """Monta a marcação de uma amostra."""
-    return {"numero_amostra": numero, "receber": receber, **extras}
+def exame(tipo: str, **extras: Any) -> Dict[str, Any]:
+    """Monta o pedido de recebimento de um exame com o checklist completo (e os dados de HP)."""
+    pedido: Dict[str, Any] = {"tipo": tipo, "checklist": CHECKLIST}
+    if tipo == "HP":
+        pedido.update(DADOS_HP)
+    return {**pedido, **extras}
 
 
 @pytest.fixture(autouse=True)
 def csv_de_exemplo(monkeypatch):
     """Garante que os testes nunca usem outro CSV, mesmo com o .env apontando para o real."""
     monkeypatch.setenv("SOLICITACAO_CSV_PATH", str(CSV_EXEMPLO))
+
+
+@pytest.fixture(autouse=True)
+def relogio_fixo(monkeypatch):
+    """Fixa o relógio do controller para o ano do nº interno não depender da data do teste."""
+    monkeypatch.setattr(recebimento_controller, "_agora", lambda: MOMENTO_FIXO)
 
 
 @pytest_asyncio.fixture
@@ -139,25 +160,34 @@ async def consultar(banco: DatabaseManager, consulta: Any) -> List[Any]:
         return list((await sessao.execute(consulta)).scalars())
 
 
-async def primeiro_motivo(api: AsyncClient) -> int:
-    """Retorna o id do primeiro motivo de não conformidade."""
-    resposta = await api.get("/api/recebimento/motivos-nao-conformidade")
-    return resposta.json()[0]["id"]
+async def motivo_id(api: AsyncClient, descricao: Optional[str] = None) -> int:
+    """Retorna o id do motivo com a descrição informada (ou do primeiro da lista)."""
+    motivos = (await api.get(f"{BASE}/motivos-nao-conformidade")).json()
+    if descricao is None:
+        return motivos[0]["id"]
+    return next(motivo["id"] for motivo in motivos if motivo["descricao"] == descricao)
 
 
 async def devolver(api: AsyncClient, codigo: str, **extras: Any) -> Any:
     """Registra uma não conformidade com o primeiro motivo da lista."""
-    motivo = await primeiro_motivo(api)
-    return await api.post(
-        f"{URL}/{codigo}/nao-conformidades",
-        json={"motivo_id": motivo, "observacao": "Frasco sem etiqueta.", **extras},
-    )
+    corpo = {"motivo_id": await motivo_id(api), "detalhamento": "Frasco sem etiqueta.", **extras}
+    return await api.post(f"{URL}/{codigo}/nao-conformidades", json=corpo)
 
 
-async def receber(api: AsyncClient, codigo: str, *numeros: int, **extras: Any) -> Any:
-    """Recebe as amostras informadas com o checklist completo e os dados de HP preenchidos."""
-    corpo = {**CHECKLIST, "amostras": [amostra(numero) for numero in numeros], "dados_hp": DADOS_HP, **extras}
+async def receber(api: AsyncClient, codigo: str, *exames: Union[str, Dict[str, Any]]) -> Any:
+    """Recebe os exames informados; um tipo solto vira um pedido completo (ver `exame`)."""
+    corpo = {"exames": [exame(item) if isinstance(item, str) else item for item in exames]}
     return await api.post(f"{URL}/{codigo}/recebimentos", json=corpo)
+
+
+def numero(sequencial: int, prefixo: str = "HP", ano: int = 26) -> str:
+    """Nº interno esperado no formato da planilha, ex.: HP-0001/26."""
+    return f"{prefixo}-{sequencial:04d}/{ano:02d}"
+
+
+def bloco(dados: Dict[str, Any], tipo: str) -> Dict[str, Any]:
+    """Bloco de um tipo de exame na tela de conferência."""
+    return next(item for item in dados["exames"] if item["tipo"] == tipo)
 
 
 class ProviderFixo(SolicitacaoProviderInterface):
@@ -188,12 +218,14 @@ class ProviderFixo(SolicitacaoProviderInterface):
         return {"total": 0, "solicitacoes": []}
 
 
-def item_fixo(codigo_lab: str = "207", cod_status: str = "CO", numero: int = 1) -> Dict[str, Any]:
+def item_fixo(
+    codigo_lab: str = "207", cod_status: str = "CO", numero: int = 1, sigla: str = "APECR"
+) -> Dict[str, Any]:
     """Monta uma amostra para o ProviderFixo."""
     return {
         "numero_amostra": numero,
         "codigo_lab": codigo_lab,
-        "sigla_exame": "APECR",
+        "sigla_exame": sigla,
         "nome_exame": "ANATOMOPATOLÓGICO - PEÇA CIRÚRGICA",
         "descricao_material": "Fragmento",
         "cod_status_item": cod_status,
@@ -274,34 +306,97 @@ async def test_codigo_lido_invalido_retorna_422_com_detalhe(api):
     assert "inválido" in resposta.json()["detail"]
 
 
-# --- Critério 1: bancada vem de codigo_lab, e só as bancadas configuradas são recebíveis ---
+
+# --- Etiqueta interna (nº interno impresso pelo sistema) ---
 @pytest.mark.parametrize(
-    "codigo,bancada,sigla",
+    "lido,esperado",
     [
-        (SO_HP, "HP", "APECR"),
-        (CG_LIQUIDO, "CG", "CITOP"),
-        (CCV, "CCV", "CCVM"),
-        (CO, "CO", "CONGE"),
-        (IHQ, "IHQ", "IMUHI"),
+        ("HP-0001/26", ("HP-0001/26", None)),
+        (" hp-0001/26-2 ", ("HP-0001/26", 2)),
+        ("CV-12345/30-10", ("CV-12345/30", 10)),
     ],
 )
-async def test_bancada_vem_do_codigo_lab_e_sigla_so_descreve_o_exame(api, codigo, bancada, sigla):
+async def test_etiqueta_interna_e_interpretada(lido, esperado):
+    assert interpretar_etiqueta_interna(lido) == esperado
+
+
+@pytest.mark.parametrize("lido", ["HP 1", "HP-1/26", "HP-0001/2026", "9000101", "HP-0001/26-0", "H-0001/26"])
+async def test_etiqueta_interna_recusa_outros_formatos(lido):
+    assert interpretar_etiqueta_interna(lido) is None
+
+
+async def test_codigo_da_etiqueta_interna():
+    assert montar_codigo_etiqueta("HP-0001/26") == "HP-0001/26"
+    assert montar_codigo_etiqueta("HP-0001/26", 2) == "HP-0001/26-2"
+
+
+@pytest.mark.parametrize(
+    "prefixo,sequencial,ano,esperado",
+    [("HP", 1, 2026, "HP-0001/26"), ("CV", 12345, 2030, "CV-12345/30"), ("HD", 7, 2100, "HD-0007/00")],
+)
+async def test_formato_do_numero_interno(prefixo, sequencial, ano, esperado):
+    assert formatar_numero_interno(prefixo, sequencial, ano) == esperado
+
+
+async def test_busca_pela_etiqueta_interna_abre_a_solicitacao(api):
+    await receber(api, HP_TRES_AMOSTRAS, "HP")
+
+    com_amostra = await api.get(f"{BASE}/busca", params={"codigo": "HP-0001/26-2"})
+    sem_amostra = await api.get(f"{BASE}/busca", params={"codigo": "hp-0001/26"})
+    do_aghu = await api.get(f"{BASE}/busca", params={"codigo": f"{SO_HP}-1"})
+
+    assert com_amostra.status_code == 200
+    assert com_amostra.json()["codigo"] == HP_TRES_AMOSTRAS
+    assert com_amostra.json()["numero_amostra_lida"] == 2
+    assert sem_amostra.json()["numero_amostra_lida"] is None
+    assert do_aghu.json()["codigo"] == SO_HP
+
+
+async def test_busca_por_numero_interno_inexistente_retorna_404(api):
+    resposta = await api.get(f"{BASE}/busca", params={"codigo": "HP-0099/26"})
+
+    assert resposta.status_code == 404
+    assert "HP-0099/26" in resposta.json()["detail"]
+
+
+async def test_busca_por_amostra_inexistente_do_exame_retorna_404(api):
+    await receber(api, SO_HP, "HP")
+
+    resposta = await api.get(f"{BASE}/busca", params={"codigo": "HP-0001/26-9"})
+
+    assert resposta.status_code == 404
+
+
+# --- Tipo do exame vem de codigo_lab; só os laboratórios configurados são recebíveis ---
+@pytest.mark.parametrize(
+    "codigo,tipo,prefixo,sigla",
+    [
+        (SO_HP, "HP", "HP", "APECR"),
+        (CG_LIQUIDO, "CG", "CG", "CITOP"),
+        (CCV, "CCV", "CV", "CCVM"),
+        (CO, "CO", "CO", "CONGE"),
+        (IHQ, "IHQ", "IH", "IMUHI"),
+        (CODIGO_6_DIGITOS, "HP", "HD", "HPDER"),
+    ],
+)
+async def test_tipo_vem_do_codigo_lab_e_sigla_so_descreve_o_exame(api, codigo, tipo, prefixo, sigla):
     resposta = await api.get(f"{URL}/{codigo}")
 
     assert resposta.status_code == 200
-    item = resposta.json()["amostras"][0]
-    assert item["bancada"] == bancada
-    assert item["sigla_exame"] == sigla
-    assert item["nome_exame"]
+    bloco_do_exame = resposta.json()["exames"][0]
+    assert (bloco_do_exame["tipo"], bloco_do_exame["prefixo"]) == (tipo, prefixo)
+    assert bloco_do_exame["siglas"] == [sigla]
+    assert bloco_do_exame["amostras"][0]["sigla_exame"] == sigla
+    assert bloco_do_exame["nome_exame"]
 
 
-async def test_mapeamento_inicial_tem_as_5_bancadas(banco):
+async def test_mapeamento_inicial_tem_os_5_tipos(banco):
     linhas = await consultar(banco, select(BancadaLaboratorio))
 
     assert {(linha.codigo_lab, linha.bancada, linha.prefixo) for linha in linhas} == {
         ("207", "HP", "HP"),
         ("203", "CG", "CG"),
-        ("139", "CCV", "CCV"),
+        ("139", "CCV", "CV"),
         ("205", "CO", "CO"),
         ("209", "IHQ", "IH"),
     }
@@ -328,16 +423,16 @@ async def test_item_de_laboratorio_nao_mapeado_e_ignorado(api, usar_provider_fix
 
     resposta = await api.get(f"{URL}/{SO_HP}")
 
-    assert [item["numero_amostra"] for item in resposta.json()["amostras"]] == [1]
+    numeros = [amostra["numero_amostra"] for item in resposta.json()["exames"] for amostra in item["amostras"]]
+    assert numeros == [1]
 
 
-async def test_item_de_laboratorio_nao_mapeado_nao_pode_ser_recebido(api, usar_provider_fixo):
-    usar_provider_fixo(item_fixo(), item_fixo(codigo_lab="999", numero=2))
-
-    resposta = await receber(api, SO_HP, 2)
+async def test_tipo_que_nao_esta_na_solicitacao_nao_pode_ser_recebido(api, banco):
+    resposta = await receber(api, SO_HP, "CG")
 
     assert resposta.status_code == 422
-    assert "2" in resposta.json()["detail"]
+    assert "CG" in resposta.json()["detail"]
+    assert await consultar(banco, select(Exame)) == []
 
 
 async def test_solicitacao_so_de_laboratorio_nao_mapeado_retorna_422(api, usar_provider_fixo):
@@ -374,8 +469,8 @@ async def test_idade_e_calculada_com_a_data_do_aghu(api, monkeypatch):
     assert resposta.json()["paciente"]["idade"] == 46
 
 
-# --- Lista inicial paginada ---
-async def test_lista_vem_paginada_com_urgentes_primeiro_e_depois_da_mais_recente(api):
+# --- Lista inicial paginada (UC001) ---
+async def test_lista_vem_paginada_com_co_primeiro_e_depois_da_mais_antiga(api):
     resposta = await api.get(f"{URL}?pagina=1&por_pagina=5")
 
     assert resposta.status_code == 200
@@ -383,12 +478,13 @@ async def test_lista_vem_paginada_com_urgentes_primeiro_e_depois_da_mais_recente
     assert (dados["pagina"], dados["por_pagina"]) == (1, 5)
     assert len(dados["solicitacoes"]) == 5
     assert dados["total_paginas"] == -(-dados["total"] // 5)
-    # As duas solicitações com CO (05/03 e 04/03) abrem a lista; as demais seguem por data.
-    assert [item["codigo"] for item in dados["solicitacoes"][:2]] == [CO_E_HP, CO]
-    comuns = dados["solicitacoes"][2:]
-    datas = [item["data_solicitacao"] for item in comuns]
-    assert datas == sorted(datas, reverse=True)
-    assert comuns[0]["codigo"] == SEM_PRONTUARIO_FORA_DE_EXTERNO
+    # As duas solicitações com CO (04/03 e 05/03) abrem a lista; as demais seguem da mais antiga.
+    assert [item["codigo"] for item in dados["solicitacoes"][:2]] == [CO, CO_E_HP]
+    todas = (await api.get(f"{URL}?por_pagina=100")).json()["solicitacoes"][2:]
+    datas = [item["data_solicitacao"] for item in todas]
+    assert datas == sorted(datas)
+    assert todas[0]["codigo"] == CODIGO_6_DIGITOS
+
 
 async def test_paginas_nao_repetem_solicitacoes(api):
     primeira = (await api.get(f"{URL}?pagina=1&por_pagina=4")).json()
@@ -447,6 +543,7 @@ async def test_linha_da_lista_resume_a_solicitacao(api):
     assert linha["bancadas"] == ["CO", "HP"]
     assert (linha["total_amostras"], linha["amostras_recebiveis"]) == (2, 2)
     assert linha["numeros_internos"] == []
+    assert linha["motivo_devolucao"] is None
     assert linha["situacao"] == "AGUARDANDO"
 
 
@@ -459,23 +556,25 @@ async def linha_da_lista(api: AsyncClient, codigo: str) -> Dict[str, Any]:
 async def test_situacao_na_lista_acompanha_o_recebimento(api):
     assert (await linha_da_lista(api, CO_E_HP))["situacao"] == "AGUARDANDO"
 
-    await receber(api, CO_E_HP, 1)
+    await receber(api, CO_E_HP, "CO")
     parcial = await linha_da_lista(api, CO_E_HP)
     assert parcial["situacao"] == "PARCIAL"
-    assert parcial["numeros_internos"] == ["CO 1"]
+    assert parcial["numeros_internos"] == [numero(1, "CO")]
     assert parcial["amostras_recebiveis"] == 1
 
-    await receber(api, CO_E_HP, 2)
+    await receber(api, CO_E_HP, "HP")
     recebida = await linha_da_lista(api, CO_E_HP)
     assert recebida["situacao"] == "RECEBIDA"
-    assert recebida["numeros_internos"] == ["CO 1", "HP 1"]
+    assert recebida["numeros_internos"] == [numero(1, "CO"), numero(1)]
     assert recebida["amostras_recebiveis"] == 0
 
 
 async def test_situacao_devolvida_e_bloqueada_na_lista(api):
     await devolver(api, SO_HP)
 
-    assert (await linha_da_lista(api, SO_HP))["situacao"] == "DEVOLVIDA"
+    devolvida = await linha_da_lista(api, SO_HP)
+    assert devolvida["situacao"] == "DEVOLVIDA"
+    assert devolvida["motivo_devolucao"] == MOTIVOS_INICIAIS[0]
     assert (await linha_da_lista(api, SOLICITACAO_POR_STATUS["LI"]))["situacao"] == "BLOQUEADA"
 
 
@@ -493,6 +592,7 @@ async def test_laboratorio_inativo_sai_da_lista(api, banco):
     assert IHQ not in {item["codigo"] for item in dados["solicitacoes"]}
 
 
+# --- Conferência (UC002) ---
 async def test_detalhe_traz_situacao_e_urgencia(api):
     aguardando = (await api.get(f"{URL}/{SO_HP}")).json()
     assert aguardando["situacao"] == "AGUARDANDO"
@@ -501,11 +601,11 @@ async def test_detalhe_traz_situacao_e_urgencia(api):
     com_co = (await api.get(f"{URL}/{CO_E_HP}")).json()
     assert com_co["urgente"] is True
 
-    await receber(api, CO_E_HP, 1)
+    await receber(api, CO_E_HP, "CO")
     parcial = (await api.get(f"{URL}/{CO_E_HP}")).json()
     assert parcial["situacao"] == "PARCIAL"
 
-    await receber(api, SO_HP, 1, dados_hp={**DADOS_HP, "urgente": True})
+    await receber(api, SO_HP, exame("HP", urgente=True))
     recebida = (await api.get(f"{URL}/{SO_HP}")).json()
     assert recebida["situacao"] == "RECEBIDA"
     assert recebida["urgente"] is True
@@ -515,41 +615,32 @@ async def test_detalhe_traz_situacao_e_urgencia(api):
 
 
 async def test_detalhe_mostra_o_que_foi_gravado_no_recebimento(api):
-    await receber(
-        api,
-        HP_TRES_AMOSTRAS,
-        1,
-        2,
-        dados_hp={"quantidade_pecas": 3, "urgente": True, "procedimento_id": 2},
-    )
+    await receber(api, HP_TRES_AMOSTRAS, exame("HP", quantidade_pecas=3, urgente=True, procedimento_id=2))
 
-    dados = (await api.get(f"{URL}/{HP_TRES_AMOSTRAS}")).json()
+    hp = bloco((await api.get(f"{URL}/{HP_TRES_AMOSTRAS}")).json(), "HP")
 
-    exame = dados["exames"][0]
-    assert exame["quantidade_pecas"] == 3
-    assert exame["urgente"] is True
-    assert exame["procedimento"] == PROCEDIMENTOS_HP_INICIAIS[1]
-    assert exame["nao_conformidades"] == []
-    por_numero = {item["numero_amostra"]: item for item in dados["amostras"]}
-    assert por_numero[1]["recebida"] is True
-    assert por_numero[1]["conferencia"]["conferido_por"] == USUARIO
-    assert por_numero[1]["conferencia"]["conferido_em"].endswith("Z")
-    assert por_numero[3]["recebida"] is False
-    assert por_numero[3]["conferencia"] is None
+    assert hp["recebivel"] is False
+    gravado = hp["recebido"]
+    assert gravado["numero_interno"] == numero(1)
+    assert gravado["quantidade_pecas"] == 3
+    assert gravado["urgente"] is True
+    assert gravado["procedimento"] == PROCEDIMENTOS_HP_INICIAIS[1]
+    assert [amostra["numero_amostra"] for amostra in gravado["amostras"]] == [1, 2, 3]
+    assert all(amostra["conferencia"]["conferido_por"] == USUARIO for amostra in gravado["amostras"])
+    assert gravado["amostras"][0]["conferencia"]["conferido_em"].endswith("Z")
 
 
 async def test_detalhe_mostra_material_informado_e_referencia_ao_hp(api):
-    await api.post(
-        f"{URL}/{CITO_SEM_DESCRICAO}/recebimentos",
-        json={**CHECKLIST, "amostras": [amostra(1, descricao_informada="Lâmina fictícia")], "dados_hp": DADOS_HP},
+    await receber(
+        api, CITO_SEM_DESCRICAO, exame("HP", descricoes=[{"numero_amostra": 1, "descricao": "Lâmina fictícia"}])
     )
-    await receber(api, IHQ, 1, referencia_hp="HP-2025/24")
+    await receber(api, IHQ, exame("IHQ", referencia_hp="HP-2025/24"))
 
-    cito = (await api.get(f"{URL}/{CITO_SEM_DESCRICAO}")).json()
+    cito = bloco((await api.get(f"{URL}/{CITO_SEM_DESCRICAO}")).json(), "HP")
     assert cito["amostras"][0]["material_informado"] == "Lâmina fictícia"
-    assert cito["exames"][0]["amostras"][0]["descricao_informada"] == "Lâmina fictícia"
-    ihq = (await api.get(f"{URL}/{IHQ}")).json()
-    assert ihq["exames"][0]["referencia_hp"] == "HP-2025/24"
+    assert cito["recebido"]["amostras"][0]["descricao_informada"] == "Lâmina fictícia"
+    ihq = bloco((await api.get(f"{URL}/{IHQ}")).json(), "IHQ")
+    assert ihq["recebido"]["referencia_hp"] == "HP-2025/24"
 
 
 async def test_detalhe_mostra_a_nao_conformidade_e_a_resolucao(api):
@@ -557,35 +648,48 @@ async def test_detalhe_mostra_a_nao_conformidade_e_a_resolucao(api):
 
     devolvida = (await api.get(f"{URL}/{SO_HP}")).json()
     assert devolvida["situacao"] == "DEVOLVIDA"
-    registro = devolvida["exames"][0]["nao_conformidades"][0]
+    registro = devolvida["nao_conformidades"][0]
     assert registro["motivo"] == MOTIVOS_INICIAIS[0]
-    assert registro["observacao"] == "Frasco sem etiqueta."
+    assert registro["detalhamento"] == "Frasco sem etiqueta."
+    assert registro["tipo_exame"] == "HP"
+    assert (registro["momento"], registro["acao"]) == ("ANTES_RECEBIMENTO", "DEVOLUCAO")
+    assert registro["situacao"] == "AGUARDANDO_NOVA_AMOSTRA"
     assert registro["numero_cmce"] == "12345"
     assert registro["medico_solicitante"] == "Médico Fictício"
     assert registro["registrado_por"] == USUARIO
     assert registro["registrado_em"].endswith("Z")
-    assert registro["resolvida"] is False
     assert registro["resolvida_em"] is None
 
-    await receber(api, SO_HP, 1)
+    await receber(api, SO_HP, "HP")
 
     recebida = (await api.get(f"{URL}/{SO_HP}")).json()
-    registro = recebida["exames"][0]["nao_conformidades"][0]
-    assert registro["resolvida"] is True
+    registro = recebida["nao_conformidades"][0]
+    assert recebida["situacao"] == "RECEBIDA"
+    assert registro["situacao"] == "RECEBIDA_DEPOIS"
     assert registro["resolvida_por"] == USUARIO
     assert registro["resolvida_em"].endswith("Z")
-    assert [exame["status"] for exame in recebida["exames"]] == ["DEVOLVIDO", "RECEBIDO"]
 
 
 async def test_detalhe_traz_todas_as_colunas_do_aghu(api):
     dados = (await api.get(f"{URL}/{SO_HP}")).json()
 
     assert dados["convenio"] == "SUS"
-    assert dados["amostras"][0]["codigo_lab"] == "207"
-    assert dados["amostras"][0]["cod_status_item"] == "CO"
+    assert dados["exames"][0]["codigo_lab"] == "207"
+    assert dados["exames"][0]["amostras"][0]["cod_status_item"] == "CO"
 
 
-# --- Critério 2: código inexistente ---
+async def test_procedimento_sugerido_vem_da_sigla(api):
+    so_hp = bloco((await api.get(f"{URL}/{SO_HP}")).json(), "HP")
+    duas_siglas = bloco((await api.get(f"{URL}/{DUAS_SIGLAS_NO_HP}")).json(), "HP")
+    cito = bloco((await api.get(f"{URL}/{CITO_SEM_DESCRICAO}")).json(), "HP")
+
+    assert so_hp["procedimento_sugerido_id"] == ID_ANATOMOPATOLOGICO_GERAL
+    assert duas_siglas["siglas"] == ["APECR", "MBIOP"]
+    assert duas_siglas["procedimento_sugerido_id"] is None
+    assert cito["procedimento_sugerido_id"] is None
+
+
+# --- Código inexistente ---
 async def test_codigo_inexistente_retorna_404_com_detalhe(api):
     resposta = await api.get(f"{URL}/9999999")
 
@@ -609,9 +713,9 @@ async def test_etiqueta_com_amostra_desconhecida_retorna_404(api):
 
 async def test_numeracao_com_lacunas_e_aceita(api, banco):
     consulta = await api.get(f"{URL}/{COM_LACUNAS}")
-    assert [item["numero_amostra"] for item in consulta.json()["amostras"]] == [3, 5]
+    assert [item["numero_amostra"] for item in consulta.json()["exames"][0]["amostras"]] == [3, 5]
 
-    resposta = await receber(api, COM_LACUNAS, 3, 5)
+    resposta = await receber(api, COM_LACUNAS, "HP")
 
     assert resposta.status_code == 201
     amostras = await consultar(banco, select(Amostra).order_by(Amostra.numero_amostra))
@@ -623,11 +727,11 @@ async def test_numeracao_com_lacunas_e_aceita(api, banco):
 async def test_status_que_permitem_recebimento(api, status_item):
     codigo = SOLICITACAO_POR_STATUS[status_item]
 
-    consulta = await api.get(f"{URL}/{codigo}")
-    assert consulta.json()["amostras"][0]["recebivel"] is True
-    assert consulta.json()["amostras"][0]["cod_status_item"] == status_item
+    consulta = (await api.get(f"{URL}/{codigo}")).json()["exames"][0]
+    assert consulta["recebivel"] is True
+    assert consulta["amostras"][0]["cod_status_item"] == status_item
 
-    resposta = await receber(api, codigo, 1)
+    resposta = await receber(api, codigo, "HP")
     assert resposta.status_code == 201
 
 
@@ -637,13 +741,12 @@ async def test_status_que_permitem_recebimento(api, status_item):
 async def test_status_que_bloqueiam_recebimento(api, banco, status_item, nome):
     codigo = SOLICITACAO_POR_STATUS[status_item]
 
-    consulta = await api.get(f"{URL}/{codigo}")
-    item = consulta.json()["amostras"][0]
-    assert item["recebivel"] is False
-    assert nome in item["motivo_bloqueio"]
-    assert item["status_item_exame"] == nome
+    consulta = (await api.get(f"{URL}/{codigo}")).json()["exames"][0]
+    assert consulta["recebivel"] is False
+    assert nome in consulta["motivo_bloqueio"]
+    assert consulta["amostras"][0]["status_item_exame"] == nome
 
-    resposta = await receber(api, codigo, 1)
+    resposta = await receber(api, codigo, "HP")
     assert resposta.status_code == 422
     assert nome in resposta.json()["detail"]
     assert await consultar(banco, select(SequenciaNumeroInterno)) == []
@@ -654,17 +757,17 @@ async def test_nao_conformidade_vale_para_status_bloqueado(api, status_item):
     resposta = await devolver(api, SOLICITACAO_POR_STATUS[status_item])
 
     assert resposta.status_code == 201
-    assert resposta.json()["exames"][0]["status"] == "DEVOLVIDO"
+    assert resposta.json()["tipos"] == ["HP"]
 
 
 async def test_status_desconhecido_bloqueia_o_recebimento(api, usar_provider_fixo):
     usar_provider_fixo(item_fixo(cod_status="ZZ"))
 
-    consulta = await api.get(f"{URL}/{SO_HP}")
-    assert consulta.json()["amostras"][0]["recebivel"] is False
-    assert "ZZ" in consulta.json()["amostras"][0]["motivo_bloqueio"]
+    consulta = (await api.get(f"{URL}/{SO_HP}")).json()["exames"][0]
+    assert consulta["recebivel"] is False
+    assert "ZZ" in consulta["motivo_bloqueio"]
 
-    resposta = await receber(api, SO_HP, 1)
+    resposta = await receber(api, SO_HP, "HP")
     assert resposta.status_code == 422
 
 
@@ -677,36 +780,30 @@ async def test_regra_de_status_vem_do_banco(api, banco):
         )
         await sessao.commit()
 
-    resposta = await receber(api, SOLICITACAO_POR_STATUS["EX"], 1)
+    resposta = await receber(api, SOLICITACAO_POR_STATUS["EX"], "HP")
 
     assert resposta.status_code == 201
 
 
-async def test_status_mistos_bloqueiam_por_item(api, banco):
-    consulta = await api.get(f"{URL}/{STATUS_MISTOS}")
-    por_numero = {item["numero_amostra"]: item for item in consulta.json()["amostras"]}
-    assert por_numero[1]["recebivel"] is False
-    assert por_numero[2]["recebivel"] is True
+async def test_amostra_bloqueada_bloqueia_o_exame_inteiro(api, banco):
+    consulta = (await api.get(f"{URL}/{STATUS_MISTOS}")).json()["exames"][0]
+    por_numero = {item["numero_amostra"]: item for item in consulta["amostras"]}
+    assert por_numero[1]["motivo_bloqueio"] is not None
+    assert por_numero[2]["motivo_bloqueio"] is None
+    assert consulta["recebivel"] is False
+    assert "Amostra 1" in consulta["motivo_bloqueio"]
 
-    bloqueada = await receber(api, STATUS_MISTOS, 1, 2)
-    assert bloqueada.status_code == 422
+    resposta = await receber(api, STATUS_MISTOS, "HP")
 
-    resposta = await receber(api, STATUS_MISTOS, 2)
-    assert resposta.status_code == 201
-    amostras = await consultar(banco, select(Amostra).order_by(Amostra.numero_amostra))
-    assert [(item.numero_amostra, item.recebida, item.cod_status_item) for item in amostras] == [
-        (1, False, "LI"),
-        (2, True, "AE"),
-    ]
+    assert resposta.status_code == 422
+    assert "não conformidade" in resposta.json()["detail"]
+    assert await consultar(banco, select(Exame)) == []
 
 
-# --- Critério 3: checklist obrigatório ---
+# --- Checklist obrigatório, um por exame (RF004) ---
 @pytest.mark.parametrize("item", ["sigla_confere", "descricao_confere", "recipientes_confere"])
 async def test_checklist_incompleto_bloqueia_recebimento(api, banco, item):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos",
-        json={**CHECKLIST, item: False, "amostras": [amostra(1)], "dados_hp": DADOS_HP},
-    )
+    resposta = await receber(api, SO_HP, exame("HP", checklist={**CHECKLIST, item: False}))
 
     assert resposta.status_code == 422
     assert "checklist" in resposta.json()["detail"]
@@ -715,42 +812,27 @@ async def test_checklist_incompleto_bloqueia_recebimento(api, banco, item):
 
 
 async def test_recebimento_sem_checklist_e_bloqueado(api, banco):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos", json={"amostras": [amostra(1)], "dados_hp": DADOS_HP}
-    )
+    resposta = await receber(api, SO_HP, exame("HP", checklist=None))
 
     assert resposta.status_code == 422
     assert "checklist" in resposta.json()["detail"]
     assert await consultar(banco, select(Exame)) == []
 
 
-async def test_checklist_dentro_da_amostra_nao_vale(api, banco):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos",
-        json={"amostras": [amostra(1, sigla_confere=True, descricao_confere=True, recipientes_confere=True)], "dados_hp": DADOS_HP},
-    )
-
-    assert resposta.status_code == 422
-    assert await consultar(banco, select(Exame)) == []
-
-
 @pytest.mark.parametrize("valor", ["sim", 1, None])
 async def test_checklist_so_aceita_verdadeiro_ou_falso(api, banco, valor):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos",
-        json={**CHECKLIST, "sigla_confere": valor, "amostras": [amostra(1)], "dados_hp": DADOS_HP},
-    )
+    resposta = await receber(api, SO_HP, exame("HP", checklist={**CHECKLIST, "sigla_confere": valor}))
 
     assert resposta.status_code == 400
     assert await consultar(banco, select(Exame)) == []
 
 
-async def test_checklist_unico_vale_para_todas_as_amostras_recebidas(api, banco):
-    resposta = await receber(api, CO_E_HP, 1, 2)
+async def test_checklist_do_exame_vale_para_todas_as_suas_amostras(api, banco):
+    resposta = await receber(api, HP_TRES_AMOSTRAS, "HP")
 
     assert resposta.status_code == 201
     conferencias = await consultar(banco, select(ConferenciaAmostra))
-    assert len(conferencias) == 2
+    assert len(conferencias) == 3
     assert all(
         item.sigla_confere and item.descricao_confere and item.recipientes_confere
         for item in conferencias
@@ -758,67 +840,113 @@ async def test_checklist_unico_vale_para_todas_as_amostras_recebidas(api, banco)
     assert {item.conferido_por for item in conferencias} == {USUARIO}
 
 
-async def test_amostra_nao_marcada_nao_recebe_conferencia(api, banco):
-    await receber(api, HP_TRES_AMOSTRAS, 1)
+async def test_cada_exame_tem_o_proprio_checklist(api, banco):
+    sem_checklist_no_hp = await receber(api, CO_E_HP, "CO", exame("HP", checklist=None))
+    assert sem_checklist_no_hp.status_code == 422
+    assert "HP" in sem_checklist_no_hp.json()["detail"]
+    assert await consultar(banco, select(Exame)) == []
 
-    assert len(await consultar(banco, select(ConferenciaAmostra))) == 1
+    resposta = await receber(api, CO_E_HP, "CO", "HP")
+    assert resposta.status_code == 201
+    assert len(await consultar(banco, select(ConferenciaAmostra))) == 2
 
 
 async def test_checklist_completo_conclui_recebimento(api, banco):
-    resposta = await receber(api, SO_HP, 1)
+    resposta = await receber(api, SO_HP, "HP")
 
     assert resposta.status_code == 201
-    exame = resposta.json()["exames"][0]
-    assert exame["numero_interno"] == "HP 1"
-    assert exame["status"] == "RECEBIDO"
-    assert exame["recebido_por"] == USUARIO
-    assert exame["recebido_em"].endswith("Z")
+    corpo = resposta.json()
+    assert corpo["codigo"] == SO_HP
+    recebido = corpo["exames"][0]
+    assert recebido["numero_interno"] == numero(1)
+    assert recebido["etapa_atual"] == "RECEPCAO"
+    assert recebido["recebido_por"] == USUARIO
+    assert recebido["recebido_em"].endswith("Z")
     conferencias = await consultar(banco, select(ConferenciaAmostra))
     assert len(conferencias) == 1
     assert conferencias[0].conferido_por == USUARIO
     assert conferencias[0].conferido_em is not None
 
 
-async def test_recebimento_sem_amostra_marcada_e_bloqueado(api):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos", json={**CHECKLIST, "amostras": [amostra(1, receber=False)]}
-    )
-
-    assert resposta.status_code == 422
-
-
-async def test_corpo_invalido_retorna_400_com_detalhe_em_texto(api):
-    resposta = await api.post(f"{URL}/{SO_HP}/recebimentos", json={**CHECKLIST, "amostras": []})
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        {"exames": []},
+        {"amostras": [{"numero_amostra": 1, "receber": True}]},
+        {"exames": [{"tipo": "XX", "checklist": CHECKLIST}]},
+        {"exames": [{"checklist": CHECKLIST}]},
+    ],
+)
+async def test_corpo_invalido_retorna_400_com_detalhe_em_texto(api, corpo):
+    resposta = await api.post(f"{URL}/{SO_HP}/recebimentos", json=corpo)
 
     assert resposta.status_code == 400
     assert isinstance(resposta.json()["detail"], str)
 
 
+async def test_mesmo_exame_duas_vezes_no_pedido_retorna_422(api, banco):
+    resposta = await receber(api, SO_HP, "HP", "HP")
+
+    assert resposta.status_code == 422
+    assert await consultar(banco, select(Exame)) == []
+
+
+# --- O exame é recebido inteiro, sem recebimento parcial de amostras ---
+async def test_exame_e_recebido_com_todas_as_amostras(api, banco):
+    resposta = await receber(api, HP_TRES_AMOSTRAS, "HP")
+
+    assert resposta.status_code == 201
+    assert [item["numero_amostra"] for item in resposta.json()["exames"][0]["amostras"]] == [1, 2, 3]
+    assert len(await consultar(banco, select(Exame))) == 1
+    assert len(await consultar(banco, select(Amostra))) == 3
+
+
+async def test_erro_em_um_exame_nao_grava_nenhum_do_pedido(api, banco):
+    resposta = await receber(api, TRES_BANCADAS, "CCV", "CG", exame("HP", quantidade_pecas=None))
+
+    assert resposta.status_code == 422
+    assert await consultar(banco, select(Exame)) == []
+    assert await consultar(banco, select(SequenciaNumeroInterno)) == []
+    assert await consultar(banco, select(AuditLog)) == []
+
+
+async def test_nome_e_informacoes_clinicas_nao_sao_gravados_no_banco_local(api, banco, tmp_path):
+    await receber(api, SO_HP, "HP")
+    await devolver(api, HP_TRES_AMOSTRAS)
+
+    exame_gravado = (await consultar(banco, select(Exame)))[0]
+    assert exame_gravado.prontuario == "99000101"
+    assert not hasattr(exame_gravado, "nome_paciente")
+    conteudo = (tmp_path / "teste.db").read_bytes()
+    assert b"99000101" in conteudo  # Confirma que a busca abaixo olha os dados gravados.
+    assert "Z.Y.X.".encode() not in conteudo
+    assert "W.V.U.".encode() not in conteudo
+    assert TEXTO_CLINICO_DO_EXEMPLO.encode() not in conteudo
+
+
 # --- Descrição vazia no AGHU (sigla CITO) ---
 async def test_cito_sem_descricao_exige_material_informado(api, banco):
-    consulta = await api.get(f"{URL}/{CITO_SEM_DESCRICAO}")
-    item = consulta.json()["amostras"][0]
+    consulta = (await api.get(f"{URL}/{CITO_SEM_DESCRICAO}")).json()["exames"][0]
+    item = consulta["amostras"][0]
     assert item["sigla_exame"] == "CITO"
     assert item["descricao_material"] is None
     assert item["exige_descricao"] is True
-    assert item["recebivel"] is True
+    assert consulta["recebivel"] is True
 
-    sem_material = await receber(api, CITO_SEM_DESCRICAO, 1)
+    sem_material = await receber(api, CITO_SEM_DESCRICAO, "HP")
     assert sem_material.status_code == 422
     assert "Informe o material" in sem_material.json()["detail"]
 
-    so_espacos = await api.post(
-        f"{URL}/{CITO_SEM_DESCRICAO}/recebimentos",
-        json={**CHECKLIST, "amostras": [amostra(1, descricao_informada="   ")], "dados_hp": DADOS_HP},
+    so_espacos = await receber(
+        api, CITO_SEM_DESCRICAO, exame("HP", descricoes=[{"numero_amostra": 1, "descricao": "   "}])
     )
     assert so_espacos.status_code == 422
     assert await consultar(banco, select(SequenciaNumeroInterno)) == []
 
 
 async def test_cito_com_material_informado_e_recebido(api, banco):
-    resposta = await api.post(
-        f"{URL}/{CITO_SEM_DESCRICAO}/recebimentos",
-        json={**CHECKLIST, "amostras": [amostra(1, descricao_informada=" Lâmina fictícia ")], "dados_hp": DADOS_HP},
+    resposta = await receber(
+        api, CITO_SEM_DESCRICAO, exame("HP", descricoes=[{"numero_amostra": 1, "descricao": " Lâmina fictícia "}])
     )
 
     assert resposta.status_code == 201
@@ -828,15 +956,21 @@ async def test_cito_com_material_informado_e_recebido(api, banco):
 
 
 async def test_material_informado_nao_substitui_a_descricao_do_aghu(api, banco):
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/recebimentos",
-        json={**CHECKLIST, "amostras": [amostra(1, descricao_informada="Outro texto")], "dados_hp": DADOS_HP},
+    resposta = await receber(
+        api, SO_HP, exame("HP", descricoes=[{"numero_amostra": 1, "descricao": "Outro texto"}])
     )
 
     assert resposta.status_code == 201
     gravada = (await consultar(banco, select(Amostra)))[0]
     assert gravada.descricao_material == "Fragmento fictício de cólon"
     assert gravada.descricao_informada is None
+
+
+async def test_material_de_amostra_de_outro_exame_retorna_422(api, banco):
+    resposta = await receber(api, SO_HP, exame("HP", descricoes=[{"numero_amostra": 9, "descricao": "X"}]))
+
+    assert resposta.status_code == 422
+    assert await consultar(banco, select(Exame)) == []
 
 
 async def test_nao_conformidade_de_amostra_sem_descricao_e_aceita(api):
@@ -847,50 +981,49 @@ async def test_nao_conformidade_de_amostra_sem_descricao_e_aceita(api):
 
 # --- Paciente Externo ---
 async def test_paciente_externo_sem_prontuario_e_recebido(api, banco):
-    consulta = await api.get(f"{URL}/{EXTERNO_SEM_PRONTUARIO}")
-    dados = consulta.json()
+    dados = (await api.get(f"{URL}/{EXTERNO_SEM_PRONTUARIO}")).json()
     assert dados["paciente"]["prontuario"] is None
     assert dados["especialidade"] is None
-    assert dados["amostras"][0]["recebivel"] is True
+    assert dados["exames"][0]["recebivel"] is True
 
-    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, 1)
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, "HP")
 
     assert resposta.status_code == 201
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.prontuario is None
-    assert exame.especialidade is None
-    assert exame.origem == "Paciente Externo"
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.prontuario is None
+    assert gravado.especialidade is None
+    assert gravado.origem == "Paciente Externo"
 
 
 async def test_paciente_externo_com_prontuario_guarda_o_prontuario(api, banco):
-    resposta = await receber(api, EXTERNO_COM_PRONTUARIO, 1)
+    resposta = await receber(api, EXTERNO_COM_PRONTUARIO, "CG")
 
     assert resposta.status_code == 201
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.prontuario == "99000112"
-    assert exame.especialidade is None
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.prontuario == "99000112"
+    assert gravado.especialidade is None
 
 
 async def test_sem_prontuario_fora_de_paciente_externo_bloqueia(api):
-    consulta = await api.get(f"{URL}/{SEM_PRONTUARIO_FORA_DE_EXTERNO}")
-    assert consulta.json()["amostras"][0]["recebivel"] is False
-    assert "Prontuário" in consulta.json()["amostras"][0]["motivo_bloqueio"]
+    consulta = (await api.get(f"{URL}/{SEM_PRONTUARIO_FORA_DE_EXTERNO}")).json()["exames"][0]
+    assert consulta["recebivel"] is False
+    assert "Prontuário" in consulta["motivo_bloqueio"]
 
-    resposta = await receber(api, SEM_PRONTUARIO_FORA_DE_EXTERNO, 1)
+    resposta = await receber(api, SEM_PRONTUARIO_FORA_DE_EXTERNO, "HP")
     assert resposta.status_code == 422
 
 
 async def test_exame_guarda_clinica_e_unidade_do_aghu(api, banco):
-    await receber(api, SO_HP, 1)
+    await receber(api, SO_HP, "HP")
 
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.especialidade == "CIRURGIA GERAL"
-    assert exame.unidade == "9º SUL"
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.especialidade == "CIRURGIA GERAL"
+    assert gravado.unidade == "9º SUL"
 
 
-# --- Dados que a recepção acrescenta ---
-async def test_hp_exige_dados_complementares(api, banco):
-    resposta = await api.post(f"{URL}/{SO_HP}/recebimentos", json={**CHECKLIST, "amostras": [amostra(1)]})
+# --- Dados que a recepção acrescenta (UC003) ---
+async def test_hp_exige_quantidade_de_pecas_e_procedimento(api, banco):
+    resposta = await receber(api, SO_HP, {"tipo": "HP", "checklist": CHECKLIST})
 
     assert resposta.status_code == 422
     assert "peças" in resposta.json()["detail"]
@@ -905,58 +1038,56 @@ async def test_hp_exige_dados_complementares(api, banco):
         ("urgente", "SIM"),
         ("urgente", "N"),
         ("urgente", None),
-        ("procedimento_id", None),
+        ("procedimento_id", "5"),
     ],
 )
 async def test_dados_de_hp_so_aceitam_valores_controlados(api, banco, campo, valor):
-    dados = {**DADOS_HP, campo: valor}
-
-    resposta = await receber(api, SO_HP, 1, dados_hp=dados)
+    resposta = await receber(api, SO_HP, exame("HP", **{campo: valor}))
 
     assert resposta.status_code == 400
     assert await consultar(banco, select(Exame)) == []
 
 
 async def test_procedimento_inexistente_retorna_422(api, banco):
-    resposta = await receber(api, SO_HP, 1, dados_hp={**DADOS_HP, "procedimento_id": 999})
+    resposta = await receber(api, SO_HP, exame("HP", procedimento_id=999))
 
     assert resposta.status_code == 422
     assert await consultar(banco, select(SequenciaNumeroInterno)) == []
 
 
 async def test_hp_grava_dados_complementares(api, banco):
-    resposta = await receber(
-        api,
-        SO_HP,
-        1,
-        dados_hp={"quantidade_pecas": 3, "urgente": True, "procedimento_id": 2},
-    )
+    resposta = await receber(api, SO_HP, exame("HP", quantidade_pecas=3, urgente=True, procedimento_id=2))
 
     assert resposta.status_code == 201
     assert resposta.json()["exames"][0]["urgente"] is True
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert (exame.quantidade_pecas, exame.urgente, exame.procedimento_id) == (3, True, 2)
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert (gravado.quantidade_pecas, gravado.urgente, gravado.procedimento_id) == (3, True, 2)
+
+
+async def test_urgencia_padrao_e_nao(api, banco):
+    await receber(api, SO_HP, "HP")
+
+    assert (await consultar(banco, select(Exame)))[0].urgente is False
 
 
 async def test_procedimentos_vem_do_banco(api):
-    resposta = await api.get("/api/recebimento/procedimentos-hp")
+    resposta = await api.get(f"{BASE}/procedimentos-hp")
 
     assert [item["descricao"] for item in resposta.json()] == PROCEDIMENTOS_HP_INICIAIS
 
 
-async def test_outra_bancada_nao_exige_dados_de_hp(api, banco):
-    resposta = await api.post(
-        f"{URL}/{CG_LIQUIDO}/recebimentos", json={**CHECKLIST, "amostras": [amostra(1)]}
-    )
+async def test_outro_tipo_nao_exige_dados_de_hp(api, banco):
+    resposta = await receber(api, CG_LIQUIDO, {"tipo": "CG", "checklist": CHECKLIST})
 
     assert resposta.status_code == 201
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.quantidade_pecas is None
-    assert exame.urgente is None
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.quantidade_pecas is None
+    assert gravado.procedimento_id is None
+    assert gravado.urgente is False
 
 
-async def test_co_entra_urgente(api, banco):
-    resposta = await api.post(f"{URL}/{CO}/recebimentos", json={**CHECKLIST, "amostras": [amostra(1)]})
+async def test_co_entra_urgente_mesmo_sem_marcar(api, banco):
+    resposta = await receber(api, CO, exame("CO", urgente=False))
 
     assert resposta.status_code == 201
     assert resposta.json()["exames"][0]["urgente"] is True
@@ -964,14 +1095,14 @@ async def test_co_entra_urgente(api, banco):
 
 
 async def test_ihq_guarda_referencia_ao_hp(api, banco):
-    resposta = await receber(api, IHQ, 1, referencia_hp=" HP-2025/24 ")
+    resposta = await receber(api, IHQ, exame("IHQ", referencia_hp=" HP-2025/24 "))
 
     assert resposta.status_code == 201
     assert (await consultar(banco, select(Exame)))[0].referencia_hp == "HP-2025/24"
 
 
 async def test_ihq_sem_referencia_e_aceita(api, banco):
-    resposta = await receber(api, IHQ, 1)
+    resposta = await receber(api, IHQ, "IHQ")
 
     assert resposta.status_code == 201
     assert (await consultar(banco, select(Exame)))[0].referencia_hp is None
@@ -979,92 +1110,107 @@ async def test_ihq_sem_referencia_e_aceita(api, banco):
 
 @pytest.mark.parametrize("referencia", ["HP 24", "HP-25/24", "HP-2025/0", "CG-2025/24", "HP-2025/"])
 async def test_ihq_com_referencia_invalida_retorna_422(api, banco, referencia):
-    resposta = await receber(api, IHQ, 1, referencia_hp=referencia)
+    resposta = await receber(api, IHQ, exame("IHQ", referencia_hp=referencia))
 
     assert resposta.status_code == 422
     assert "HP-AAAA/N" in resposta.json()["detail"]
     assert await consultar(banco, select(SequenciaNumeroInterno)) == []
 
 
-# --- Critério 4: recebimento parcial ---
-async def test_recebendo_2_de_3_o_exame_fica_com_2(api, banco):
-    resposta = await api.post(
-        f"{URL}/{HP_TRES_AMOSTRAS}/recebimentos",
-        json={
-            **CHECKLIST,
-            "amostras": [amostra(1), amostra(2), amostra(3, receber=False)],
-            "dados_hp": DADOS_HP,
-        },
-    )
+# --- Vários exames na mesma solicitação (UC006) ---
+async def exames_por_tipo(banco: DatabaseManager) -> Dict[str, Any]:
+    """Exames gravados, indexados pelo tipo."""
+    return {item.tipo: item for item in await consultar(banco, select(Exame))}
+
+
+async def test_ihq_recebida_com_o_hp_dispensa_checklist_e_fica_vinculada(api, banco, usar_provider_fixo):
+    usar_provider_fixo(item_fixo(), item_fixo(codigo_lab="209", numero=2, sigla="IMUHI"))
+
+    resposta = await receber(api, SO_HP, "HP", {"tipo": "IHQ"})
 
     assert resposta.status_code == 201
-    amostras = await consultar(banco, select(Amostra).order_by(Amostra.numero_amostra))
-    assert [(item.numero_amostra, item.recebida) for item in amostras] == [
-        (1, True),
-        (2, True),
-        (3, False),
+    assert sorted(item["numero_interno"] for item in resposta.json()["exames"]) == [
+        numero(1),
+        numero(1, "IH"),
     ]
-    assert len(await consultar(banco, select(ConferenciaAmostra))) == 2
-    assert len(await consultar(banco, select(Exame))) == 1
+    gravados = await exames_por_tipo(banco)
+    assert gravados["IHQ"].exame_origem_id == gravados["HP"].id
+    assert len(await consultar(banco, select(ConferenciaAmostra))) == 1
 
 
-async def test_amostra_omitida_fica_como_nao_recebida(api, banco):
-    resposta = await receber(api, HP_TRES_AMOSTRAS, 1)
+async def test_ihq_recebida_depois_se_vincula_ao_hp_ja_recebido(api, banco, usar_provider_fixo):
+    usar_provider_fixo(item_fixo(), item_fixo(codigo_lab="209", numero=2, sigla="IMUHI"))
+    await receber(api, SO_HP, "HP")
+
+    sem_checklist = await receber(api, SO_HP, {"tipo": "IHQ"})
+    assert sem_checklist.status_code == 422
+
+    resposta = await receber(api, SO_HP, "IHQ")
 
     assert resposta.status_code == 201
-    amostras = await consultar(banco, select(Amostra))
-    assert sum(item.recebida for item in amostras) == 1
-    assert len(amostras) == 3
+    gravados = await exames_por_tipo(banco)
+    assert gravados["IHQ"].exame_origem_id == gravados["HP"].id
 
 
-async def test_nome_e_informacoes_clinicas_nao_sao_gravados_no_banco_local(api, banco, tmp_path):
-    await receber(api, SO_HP, 1)
-    await devolver(api, HP_TRES_AMOSTRAS)
+async def test_hp_recebido_com_a_congelacao_fica_vinculado_a_ela(api, banco):
+    resposta = await receber(api, CO_E_HP, "HP", "CO")
 
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.prontuario == "99000101"
-    assert not hasattr(exame, "nome_paciente")
-    conteudo = (tmp_path / "teste.db").read_bytes()
-    assert b"99000101" in conteudo  # Confirma que a busca abaixo olha os dados gravados.
-    assert "Z.Y.X.".encode() not in conteudo
-    assert "W.V.U.".encode() not in conteudo
-    assert TEXTO_CLINICO_DO_EXEMPLO.encode() not in conteudo
+    assert resposta.status_code == 201
+    assert [item["tipo"] for item in resposta.json()["exames"]] == ["CO", "HP"]
+    gravados = await exames_por_tipo(banco)
+    assert gravados["HP"].exame_origem_id == gravados["CO"].id
+    assert gravados["CO"].exame_origem_id is None
 
 
-# --- Critério 5: não conformidade ---
+async def test_exame_sem_origem_na_solicitacao_fica_sem_vinculo(api, banco):
+    await receber(api, IHQ, "IHQ")
+
+    assert (await consultar(banco, select(Exame)))[0].exame_origem_id is None
+
+
+# --- Não conformidade antes do recebimento (UC004) ---
 async def test_nao_conformidade_devolve_sem_consumir_numero(api, banco):
-    motivo = await primeiro_motivo(api)
+    motivo = await motivo_id(api)
 
-    resposta = await api.post(
-        f"{URL}/{SO_HP}/nao-conformidades",
-        json={"motivo_id": motivo, "observacao": "Frasco sem etiqueta."},
-    )
+    resposta = await devolver(api, SO_HP)
 
     assert resposta.status_code == 201
     dados = resposta.json()
     assert dados["motivo"] == MOTIVOS_INICIAIS[0]
-    assert dados["exames"][0]["status"] == "DEVOLVIDO"
-    assert dados["exames"][0]["numero_interno"] is None
+    assert dados["tipos"] == ["HP"]
+    assert dados["codigo"] == SO_HP
 
-    registros = await consultar(banco, select(NaoConformidade))
-    assert registros[0].motivo_id == motivo
-    assert registros[0].observacao == "Frasco sem etiqueta."
-    assert registros[0].registrado_por == USUARIO
-    assert registros[0].registrado_em is not None
-    assert registros[0].resolvida is False
+    registro = (await consultar(banco, select(NaoConformidade)))[0]
+    assert registro.id == dados["id"]
+    assert registro.motivo_id == motivo
+    assert registro.codigo_solicitacao == SO_HP
+    assert registro.tipo_exame == "HP"
+    assert registro.exame_id is None
+    assert (registro.momento, registro.acao) == ("ANTES_RECEBIMENTO", "DEVOLUCAO")
+    assert registro.situacao == "AGUARDANDO_NOVA_AMOSTRA"
+    assert registro.detalhamento == "Frasco sem etiqueta."
+    assert registro.registrado_por == USUARIO
+    assert registro.registrado_em is not None
+    assert await consultar(banco, select(Exame)) == []
     assert await consultar(banco, select(SequenciaNumeroInterno)) == []
 
     # A devolução não pode afetar o número do próximo recebimento.
-    proximo = await receber(api, CO, 1)
-    assert proximo.json()["exames"][0]["numero_interno"] == "CO 1"
-    proximo_hp = await receber(api, HP_TRES_AMOSTRAS, 1)
-    assert proximo_hp.json()["exames"][0]["numero_interno"] == "HP 1"
+    assert (await receber(api, CO, "CO")).json()["exames"][0]["numero_interno"] == numero(1, "CO")
+    assert (await receber(api, HP_TRES_AMOSTRAS, "HP")).json()["exames"][0]["numero_interno"] == numero(1)
+
+
+async def test_nao_conformidade_gera_um_registro_por_exame_pendente(api, banco):
+    await receber(api, CO_E_HP, "CO")
+
+    resposta = await devolver(api, CO_E_HP)
+
+    assert resposta.status_code == 201
+    assert resposta.json()["tipos"] == ["HP"]
+    assert [registro.tipo_exame for registro in await consultar(banco, select(NaoConformidade))] == ["HP"]
 
 
 async def test_nao_conformidade_guarda_cmce_e_medico(api, banco):
-    resposta = await devolver(
-        api, SO_HP, numero_cmce=" 12345 ", medico_solicitante=" Médico Fictício "
-    )
+    resposta = await devolver(api, SO_HP, numero_cmce=" 12345 ", medico_solicitante=" Médico Fictício ")
 
     assert resposta.status_code == 201
     registro = (await consultar(banco, select(NaoConformidade)))[0]
@@ -1072,109 +1218,272 @@ async def test_nao_conformidade_guarda_cmce_e_medico(api, banco):
     assert registro.medico_solicitante == "Médico Fictício"
 
 
-async def test_cmce_e_medico_sao_opcionais(api, banco):
-    resposta = await devolver(api, SO_HP, numero_cmce="  ")
+async def test_cmce_medico_e_detalhamento_sao_opcionais(api, banco):
+    resposta = await devolver(api, SO_HP, numero_cmce="  ", detalhamento=None)
 
     assert resposta.status_code == 201
     registro = (await consultar(banco, select(NaoConformidade)))[0]
     assert registro.numero_cmce is None
     assert registro.medico_solicitante is None
+    assert registro.detalhamento is None
 
 
-async def test_nao_conformidade_guarda_clinica_e_origem_sem_redigitar(api, banco):
+async def test_motivo_outra_exige_detalhamento(api, banco):
+    outra = await motivo_id(api, MOTIVO_OUTRA)
+
+    sem_texto = await devolver(api, SO_HP, motivo_id=outra, detalhamento=None)
+    so_espacos = await devolver(api, SO_HP, motivo_id=outra, detalhamento="   ")
+    assert (sem_texto.status_code, so_espacos.status_code) == (422, 422)
+    assert "detalhamento" in sem_texto.json()["detail"]
+    assert await consultar(banco, select(NaoConformidade)) == []
+
+    resposta = await devolver(api, SO_HP, motivo_id=outra, detalhamento=" Frasco vazando. ")
+    assert resposta.status_code == 201
+    assert (await consultar(banco, select(NaoConformidade)))[0].detalhamento == "Frasco vazando."
+
+
+async def test_solicitacao_devolvida_recebida_depois_fica_resolvida(api, banco):
     await devolver(api, SO_HP)
 
-    exame = (await consultar(banco, select(Exame)))[0]
-    assert exame.prontuario == "99000101"
-    assert exame.origem == "Internação"
-    assert exame.especialidade == "CIRURGIA GERAL"
-    amostra_gravada = (await consultar(banco, select(Amostra)))[0]
-    assert amostra_gravada.sigla_exame == "APECR"
-    assert amostra_gravada.nome_exame
-
-
-async def test_solicitacao_devolvida_recebida_de_novo_fica_resolvida(api, banco):
-    await devolver(api, SO_HP)
-
-    resposta = await receber(api, SO_HP, 1)
+    resposta = await receber(api, SO_HP, "HP")
 
     assert resposta.status_code == 201
-    situacoes = [exame.status for exame in await consultar(banco, select(Exame).order_by(Exame.id))]
-    assert situacoes == ["DEVOLVIDO", "RECEBIDO"]
+    gravado = (await consultar(banco, select(Exame)))[0]
     registro = (await consultar(banco, select(NaoConformidade)))[0]
-    assert registro.resolvida is True
+    assert registro.situacao == "RECEBIDA_DEPOIS"
+    assert registro.exame_id == gravado.id
     assert registro.resolvida_por == USUARIO
     assert registro.resolvida_em is not None
-    logs = await consultar(banco, select(AuditLog).where(AuditLog.acao == "RECEBER_AMOSTRA"))
+    logs = await consultar(banco, select(AuditLog).where(AuditLog.acao == "RECEBER_EXAME"))
     assert json.loads(logs[0].dados_anteriores) == {
-        "status": "DEVOLVIDO",
+        "situacao": "DEVOLVIDA",
         "nao_conformidades_pendentes": [registro.id],
     }
-    assert json.loads(logs[0].dados_novos)["nao_conformidades_resolvidas"] == [registro.id]
 
 
-async def test_receber_outra_bancada_nao_resolve_a_devolucao(api, banco):
+async def test_receber_outro_tipo_nao_resolve_a_devolucao(api, banco):
     await devolver(api, CO_E_HP)
 
-    await receber(api, CO_E_HP, 1)
+    await receber(api, CO_E_HP, "CO")
 
     registros = await consultar(banco, select(NaoConformidade).order_by(NaoConformidade.id))
-    exames = {
-        exame.id: exame.tipo for exame in await consultar(banco, select(Exame))
+    assert {registro.tipo_exame: registro.situacao for registro in registros} == {
+        "CO": "RECEBIDA_DEPOIS",
+        "HP": "AGUARDANDO_NOVA_AMOSTRA",
     }
-    situacao = {exames[registro.exame_id]: registro.resolvida for registro in registros}
-    assert situacao == {"CO": True, "HP": False}
 
 
 async def test_nao_conformidade_com_motivo_invalido_retorna_422(api):
+    resposta = await api.post(f"{URL}/{SO_HP}/nao-conformidades", json={"motivo_id": 9999})
+
+    assert resposta.status_code == 422
+
+
+async def test_nao_conformidade_de_solicitacao_ja_recebida_retorna_409(api):
+    await receber(api, SO_HP, "HP")
+
+    resposta = await devolver(api, SO_HP)
+
+    assert resposta.status_code == 409
+    assert numero(1) in resposta.json()["detail"]
+
+
+async def test_motivos_iniciais_sao_os_14_da_planilha(api):
+    motivos = (await api.get(f"{BASE}/motivos-nao-conformidade")).json()
+
+    descricoes = [motivo["descricao"] for motivo in motivos]
+    assert descricoes == MOTIVOS_INICIAIS
+    assert len(descricoes) == 14
+    assert descricoes[-1] == MOTIVO_OUTRA
+    assert [motivo["descricao"] for motivo in motivos if motivo["exige_detalhamento"]] == [MOTIVO_OUTRA]
+
+
+# --- Material sem solicitação ou sem etiqueta do AGHU ---
+async def test_nao_conformidade_sem_solicitacao_guarda_a_identificacao(api, banco):
     resposta = await api.post(
-        f"{URL}/{SO_HP}/nao-conformidades", json={"motivo_id": 9999, "observacao": "Teste"}
+        f"{BASE}/nao-conformidades",
+        json={
+            "identificacao_material": " Frasco de J.S., 3º andar, sem pedido ",
+            "tipo_exame": "HP",
+            "motivo_id": await motivo_id(api),
+        },
+    )
+
+    assert resposta.status_code == 201
+    assert resposta.json()["codigo"] is None
+    assert resposta.json()["tipos"] == ["HP"]
+    registro = (await consultar(banco, select(NaoConformidade)))[0]
+    assert registro.codigo_solicitacao is None
+    assert registro.identificacao_material == "Frasco de J.S., 3º andar, sem pedido"
+    assert registro.tipo_exame == "HP"
+    assert registro.situacao == "AGUARDANDO_NOVA_AMOSTRA"
+    log = (await consultar(banco, select(AuditLog)))[0]
+    assert log.acao == "REGISTRAR_NAO_CONFORMIDADE"
+
+
+async def test_nao_conformidade_sem_solicitacao_aceita_tipo_desconhecido(api, banco):
+    resposta = await api.post(
+        f"{BASE}/nao-conformidades",
+        json={"identificacao_material": "Frasco sem nome", "motivo_id": await motivo_id(api)},
+    )
+
+    assert resposta.status_code == 201
+    assert (await consultar(banco, select(NaoConformidade)))[0].tipo_exame is None
+
+
+@pytest.mark.parametrize(
+    "extras,codigo_http",
+    [
+        ({"identificacao_material": ""}, 400),
+        ({"identificacao_material": "   "}, 422),
+        ({"identificacao_material": "Frasco", "tipo_exame": "XX"}, 400),
+        ({}, 400),
+    ],
+)
+async def test_nao_conformidade_sem_solicitacao_exige_identificacao(api, banco, extras, codigo_http):
+    resposta = await api.post(f"{BASE}/nao-conformidades", json={"motivo_id": await motivo_id(api), **extras})
+
+    assert resposta.status_code == codigo_http
+    assert await consultar(banco, select(NaoConformidade)) == []
+
+
+# --- Termo de não conformidade ---
+async def test_termo_reune_os_exames_devolvidos_juntos(api):
+    devolucao = (await devolver(api, CO_E_HP)).json()
+
+    resposta = await api.get(f"{BASE}/nao-conformidades/{devolucao['id']}")
+
+    assert resposta.status_code == 200
+    termo = resposta.json()
+    assert termo["tipos"] == ["CO", "HP"]
+    assert termo["paciente"]["nome"] == "E.D.C."
+    assert termo["origem"] == "Cirurgia"
+    assert termo["motivo"] == MOTIVOS_INICIAIS[0]
+    assert termo["termos_impressos"] == 0
+
+
+async def test_impressao_do_termo_e_registrada_e_pode_ser_repetida(api, banco):
+    devolucao = (await devolver(api, SO_HP)).json()
+    rota = f"{BASE}/nao-conformidades/{devolucao['id']}/impressoes"
+
+    primeira = await api.post(rota)
+    segunda = await api.post(rota)
+
+    assert (primeira.status_code, segunda.status_code) == (201, 201)
+    assert (primeira.json()["reimpressao"], segunda.json()["reimpressao"]) == (False, True)
+    assert (await api.get(f"{BASE}/nao-conformidades/{devolucao['id']}")).json()["termos_impressos"] == 2
+    registros = await consultar(banco, select(Impressao))
+    assert {(item.tipo, item.registrado_por) for item in registros} == {("TERMO_NC", USUARIO)}
+
+
+async def test_termo_inexistente_retorna_404(api):
+    assert (await api.get(f"{BASE}/nao-conformidades/9999")).status_code == 404
+    assert (await api.post(f"{BASE}/nao-conformidades/9999/impressoes")).status_code == 404
+
+
+# --- Recebimento concluído: etiquetas e ficha de trabalho (UC007, UC008) ---
+async def exame_recebido(api: AsyncClient, codigo: str = SO_HP, tipo: str = "HP") -> Dict[str, Any]:
+    """Recebe o exame e retorna o que a API devolveu sobre ele."""
+    resposta = await receber(api, codigo, tipo)
+    assert resposta.status_code == 201
+    return resposta.json()["exames"][0]
+
+
+async def test_dados_para_impressao_leem_o_paciente_do_aghu(api):
+    recebido = await exame_recebido(api)
+
+    resposta = await api.get(f"{BASE}/exames/{recebido['id']}")
+
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados["numero_interno"] == numero(1)
+    assert dados["codigo_solicitacao"] == SO_HP
+    assert dados["paciente"]["nome"] == "Z.Y.X."
+    assert dados["informacoes_clinica"].startswith(TEXTO_CLINICO_DO_EXEMPLO)
+    assert dados["especialidade"] == "CIRURGIA GERAL"
+    assert [amostra["numero_amostra"] for amostra in dados["amostras"]] == [1]
+    assert (dados["ficha_impressa"], dados["etiquetas_impressas"]) == (False, 0)
+
+
+async def test_ficha_de_trabalho_so_e_impressa_uma_vez(api, banco):
+    recebido = await exame_recebido(api)
+    rota = f"{BASE}/exames/{recebido['id']}/impressoes"
+
+    primeira = await api.post(rota, json={"tipo": "FICHA"})
+    segunda = await api.post(rota, json={"tipo": "FICHA"})
+
+    assert primeira.status_code == 201
+    assert segunda.status_code == 409
+    assert numero(1) in segunda.json()["detail"]
+    assert (await api.get(f"{BASE}/exames/{recebido['id']}")).json()["ficha_impressa"] is True
+    assert len(await consultar(banco, select(Impressao))) == 1
+
+
+async def test_ficha_de_trabalho_e_do_exame_inteiro(api):
+    recebido = await exame_recebido(api)
+
+    resposta = await api.post(
+        f"{BASE}/exames/{recebido['id']}/impressoes", json={"tipo": "FICHA", "numero_amostra": 1}
     )
 
     assert resposta.status_code == 422
 
 
-async def test_nao_conformidade_sem_observacao_e_bloqueada(api):
-    motivo = await primeiro_motivo(api)
+async def test_etiquetas_podem_ser_reimpressas_uma_a_uma(api, banco):
+    recebido = await exame_recebido(api, HP_TRES_AMOSTRAS)
+    rota = f"{BASE}/exames/{recebido['id']}/impressoes"
 
-    vazia = await api.post(
-        f"{URL}/{SO_HP}/nao-conformidades", json={"motivo_id": motivo, "observacao": ""}
+    todas = await api.post(rota, json={"tipo": "ETIQUETA"})
+    uma = await api.post(rota, json={"tipo": "ETIQUETA", "numero_amostra": 2})
+
+    assert (todas.status_code, uma.status_code) == (201, 201)
+    assert (todas.json()["reimpressao"], uma.json()["reimpressao"]) == (False, True)
+    registros = await consultar(banco, select(Impressao).order_by(Impressao.id))
+    assert registros[0].amostra_id is None
+    amostra_2 = (await consultar(banco, select(Amostra).where(Amostra.numero_amostra == 2)))[0]
+    assert registros[1].amostra_id == amostra_2.id
+    assert (await api.get(f"{BASE}/exames/{recebido['id']}")).json()["etiquetas_impressas"] == 2
+
+
+async def test_etiqueta_de_amostra_inexistente_retorna_404(api):
+    recebido = await exame_recebido(api)
+
+    resposta = await api.post(
+        f"{BASE}/exames/{recebido['id']}/impressoes", json={"tipo": "ETIQUETA", "numero_amostra": 9}
     )
-    so_espacos = await api.post(
-        f"{URL}/{SO_HP}/nao-conformidades", json={"motivo_id": motivo, "observacao": "   "}
-    )
 
-    assert vazia.status_code == 400
-    assert so_espacos.status_code == 422
+    assert resposta.status_code == 404
 
 
-async def test_nao_conformidade_de_solicitacao_ja_recebida_retorna_409(api):
-    await receber(api, SO_HP, 1)
+async def test_impressao_de_exame_inexistente_ou_tipo_invalido(api):
+    recebido = await exame_recebido(api)
 
-    resposta = await devolver(api, SO_HP)
-
-    assert resposta.status_code == 409
-    assert "HP 1" in resposta.json()["detail"]
-
-
-async def test_motivos_iniciais_sao_os_14_da_planilha(api):
-    resposta = await api.get("/api/recebimento/motivos-nao-conformidade")
-
-    descricoes = [motivo["descricao"] for motivo in resposta.json()]
-    assert descricoes == MOTIVOS_INICIAIS
-    assert len(descricoes) == 14
-    assert descricoes[-1] == "Outra"
+    assert (await api.get(f"{BASE}/exames/9999")).status_code == 404
+    assert (await api.post(f"{BASE}/exames/9999/impressoes", json={"tipo": "FICHA"})).status_code == 404
+    invalido = await api.post(f"{BASE}/exames/{recebido['id']}/impressoes", json={"tipo": "TERMO_NC"})
+    assert invalido.status_code == 400
 
 
-# --- Critério 6: sequência por tipo e por ano ---
-async def test_numeros_sao_sequenciais_por_tipo(api):
-    primeiro = await receber(api, SO_HP, 1)
-    segundo = await receber(api, HP_TRES_AMOSTRAS, 1, 2, 3)
-    citologia = await receber(api, CG_LIQUIDO, 1)
+# --- Nº interno: sequência por prefixo e por ano (RF005) ---
+async def test_numeros_sao_sequenciais_por_prefixo(api):
+    primeiro = await receber(api, SO_HP, "HP")
+    segundo = await receber(api, HP_TRES_AMOSTRAS, "HP")
+    citologia = await receber(api, CG_LIQUIDO, "CG")
 
-    assert primeiro.json()["exames"][0]["numero_interno"] == "HP 1"
-    assert segundo.json()["exames"][0]["numero_interno"] == "HP 2"
-    assert citologia.json()["exames"][0]["numero_interno"] == "CG 1"
+    assert primeiro.json()["exames"][0]["numero_interno"] == numero(1)
+    assert segundo.json()["exames"][0]["numero_interno"] == numero(2)
+    assert citologia.json()["exames"][0]["numero_interno"] == numero(1, "CG")
+
+
+async def test_hpder_tem_sequencia_propria_hd(api, banco):
+    dermato = await receber(api, CODIGO_6_DIGITOS, "HP")
+    comum = await receber(api, SO_HP, "HP")
+
+    assert dermato.json()["exames"][0]["numero_interno"] == numero(1, "HD")
+    assert dermato.json()["exames"][0]["tipo"] == "HP"
+    assert comum.json()["exames"][0]["numero_interno"] == numero(1)
+    sequencias = await consultar(banco, select(SequenciaNumeroInterno))
+    assert sorted(sequencia.tipo for sequencia in sequencias) == ["HD", "HP"]
 
 
 async def test_numero_reinicia_na_virada_do_ano_de_recife(api, banco, monkeypatch):
@@ -1182,87 +1491,90 @@ async def test_numero_reinicia_na_virada_do_ano_de_recife(api, banco, monkeypatc
     monkeypatch.setattr(
         recebimento_controller, "_agora", lambda: datetime(2027, 1, 1, 1, 0, tzinfo=timezone.utc)
     )
-    fim_de_ano = await receber(api, SO_HP, 1)
-    assert fim_de_ano.json()["exames"][0]["numero_interno"] == "HP 1"
+    fim_de_ano = await receber(api, SO_HP, "HP")
+    assert fim_de_ano.json()["exames"][0]["numero_interno"] == numero(1, ano=26)
     assert (await consultar(banco, select(Exame)))[0].ano == 2026
 
     monkeypatch.setattr(
         recebimento_controller, "_agora", lambda: datetime(2027, 1, 1, 1, 30, tzinfo=timezone.utc)
     )
-    mesmo_ano = await receber(api, HP_TRES_AMOSTRAS, 1)
-    assert mesmo_ano.json()["exames"][0]["numero_interno"] == "HP 2"
+    mesmo_ano = await receber(api, HP_TRES_AMOSTRAS, "HP")
+    assert mesmo_ano.json()["exames"][0]["numero_interno"] == numero(2, ano=26)
 
     # 01/01/2027 às 00h30 em Recife: a sequência reinicia.
     monkeypatch.setattr(
         recebimento_controller, "_agora", lambda: datetime(2027, 1, 1, 3, 30, tzinfo=timezone.utc)
     )
-    ano_novo = await receber(api, COM_LACUNAS, 3)
-    assert ano_novo.json()["exames"][0]["numero_interno"] == "HP 1"
-    anos = sorted(exame.ano for exame in await consultar(banco, select(Exame)))
+    ano_novo = await receber(api, COM_LACUNAS, "HP")
+    assert ano_novo.json()["exames"][0]["numero_interno"] == numero(1, ano=27)
+    anos = sorted(item.ano for item in await consultar(banco, select(Exame)))
     assert anos == [2026, 2026, 2027]
 
 
-async def test_duas_bancadas_geram_um_numero_por_bancada(api):
-    resposta = await receber(api, CO_E_HP, 1, 2)
+async def test_dois_tipos_geram_um_numero_por_tipo(api):
+    resposta = await receber(api, CO_E_HP, "CO", "HP")
 
     assert resposta.status_code == 201
-    assert sorted(exame["numero_interno"] for exame in resposta.json()["exames"]) == ["CO 1", "HP 1"]
-
-
-async def test_tres_bancadas_geram_tres_numeros(api):
-    resposta = await receber(api, TRES_BANCADAS, 1, 2, 3)
-
-    assert resposta.status_code == 201
-    assert sorted(exame["numero_interno"] for exame in resposta.json()["exames"]) == [
-        "CCV 1",
-        "CG 1",
-        "HP 1",
+    assert sorted(item["numero_interno"] for item in resposta.json()["exames"]) == [
+        numero(1, "CO"),
+        numero(1),
     ]
 
 
-async def test_duas_siglas_na_mesma_bancada_ficam_em_um_exame(api, banco):
-    resposta = await receber(api, DUAS_SIGLAS_NO_HP, 1, 2)
+async def test_tres_tipos_geram_tres_numeros(api):
+    resposta = await receber(api, TRES_BANCADAS, "CCV", "CG", "HP")
 
-    assert [exame["numero_interno"] for exame in resposta.json()["exames"]] == ["HP 1"]
+    assert resposta.status_code == 201
+    assert sorted(item["numero_interno"] for item in resposta.json()["exames"]) == [
+        numero(1, "CG"),
+        numero(1, "CV"),
+        numero(1),
+    ]
+
+
+async def test_duas_siglas_no_mesmo_tipo_ficam_em_um_exame(api, banco):
+    resposta = await receber(api, DUAS_SIGLAS_NO_HP, "HP")
+
+    assert [item["numero_interno"] for item in resposta.json()["exames"]] == [numero(1)]
     amostras = await consultar(banco, select(Amostra).order_by(Amostra.numero_amostra))
     assert [item.sigla_exame for item in amostras] == ["APECR", "MBIOP"]
 
 
-async def test_bancada_nao_marcada_nao_consome_numero_e_pode_ser_recebida_depois(api, banco):
-    so_co = await receber(api, CO_E_HP, 1)
-    assert [exame["numero_interno"] for exame in so_co.json()["exames"]] == ["CO 1"]
+async def test_tipo_nao_escolhido_nao_consome_numero_e_pode_ser_recebido_depois(api, banco):
+    so_co = await receber(api, CO_E_HP, "CO")
+    assert [item["numero_interno"] for item in so_co.json()["exames"]] == [numero(1, "CO")]
     sequencias = await consultar(banco, select(SequenciaNumeroInterno))
     assert [sequencia.tipo for sequencia in sequencias] == ["CO"]
 
-    consulta = await api.get(f"{URL}/{CO_E_HP}")
-    por_numero = {item["numero_amostra"]: item for item in consulta.json()["amostras"]}
-    assert por_numero[1]["recebivel"] is False
-    assert por_numero[2]["recebivel"] is True
+    consulta = (await api.get(f"{URL}/{CO_E_HP}")).json()
+    assert bloco(consulta, "CO")["recebivel"] is False
+    assert bloco(consulta, "CO")["recebido"]["numero_interno"] == numero(1, "CO")
+    assert bloco(consulta, "HP")["recebivel"] is True
 
-    hp = await receber(api, CO_E_HP, 2)
-    assert hp.json()["exames"][0]["numero_interno"] == "HP 1"
+    hp = await receber(api, CO_E_HP, "HP")
+    assert hp.json()["exames"][0]["numero_interno"] == numero(1)
 
 
-async def test_ihq_usa_bancada_ihq_e_numero_ih(api, banco):
-    resposta = await receber(api, IHQ, 1)
+async def test_ihq_usa_tipo_ihq_e_numero_ih(api, banco):
+    resposta = await receber(api, IHQ, "IHQ")
 
-    assert resposta.json()["exames"][0]["numero_interno"] == "IH 1"
+    assert resposta.json()["exames"][0]["numero_interno"] == numero(1, "IH")
     assert resposta.json()["exames"][0]["tipo"] == "IHQ"
-    assert (await consultar(banco, select(Exame)))[0].tipo == "IHQ"
+    assert (await consultar(banco, select(Exame)))[0].prefixo == "IH"
 
 
 async def test_recebimento_duplicado_retorna_409_e_nao_consome_numero(api, banco):
-    await receber(api, SO_HP, 1)
+    await receber(api, SO_HP, "HP")
 
-    resposta = await receber(api, SO_HP, 1)
+    resposta = await receber(api, SO_HP, "HP")
 
     assert resposta.status_code == 409
-    assert "HP 1" in resposta.json()["detail"]
+    assert numero(1) in resposta.json()["detail"]
     sequencia = (await consultar(banco, select(SequenciaNumeroInterno)))[0]
     assert sequencia.ultimo_numero == 1
 
 
-# --- Critério 7: simultaneidade ---
+# --- Simultaneidade ---
 class ProviderDeCarga(SolicitacaoProviderInterface):
     """Gera uma solicitação HP para qualquer código, para simular muitos recebimentos."""
 
@@ -1283,25 +1595,19 @@ def provider_de_carga():
     app.dependency_overrides.pop(_get_solicitacao_csv_provider, None)
 
 
-async def test_50_recebimentos_simultaneos_nao_repetem_nem_pulam_numeros(
-    api, banco, provider_de_carga
-):
-    respostas = await asyncio.gather(
-        *[receber(api, str(9100000 + indice), 1) for indice in range(50)]
-    )
+async def test_50_recebimentos_simultaneos_nao_repetem_nem_pulam_numeros(api, banco, provider_de_carga):
+    respostas = await asyncio.gather(*[receber(api, str(9100000 + indice), "HP") for indice in range(50)])
 
     assert [resposta.status_code for resposta in respostas] == [201] * 50
     numeros = sorted(resposta.json()["exames"][0]["numero_interno"] for resposta in respostas)
-    assert numeros == sorted(f"HP {numero}" for numero in range(1, 51))
+    assert numeros == [numero(sequencial) for sequencial in range(1, 51)]
     sequencia = (await consultar(banco, select(SequenciaNumeroInterno)))[0]
     assert sequencia.ultimo_numero == 50
     assert len(await consultar(banco, select(AuditLog))) == 50
 
 
-async def test_50_leituras_simultaneas_da_mesma_etiqueta_geram_um_so_exame(
-    api, banco, provider_de_carga
-):
-    respostas = await asyncio.gather(*[receber(api, "9100000", 1) for _ in range(50)])
+async def test_50_leituras_simultaneas_da_mesma_etiqueta_geram_um_so_exame(api, banco, provider_de_carga):
+    respostas = await asyncio.gather(*[receber(api, "9100000", "HP") for _ in range(50)])
 
     codigos = sorted(resposta.status_code for resposta in respostas)
     assert codigos == [201] + [409] * 49
@@ -1310,16 +1616,22 @@ async def test_50_leituras_simultaneas_da_mesma_etiqueta_geram_um_so_exame(
     assert sequencia.ultimo_numero == 1
 
 
-# --- Critério 8: autenticação ---
+# --- Autenticação ---
 @pytest.mark.parametrize(
     "metodo,rota",
     [
-        ("GET", "/api/recebimento/motivos-nao-conformidade"),
-        ("GET", "/api/recebimento/procedimentos-hp"),
+        ("GET", f"{BASE}/motivos-nao-conformidade"),
+        ("GET", f"{BASE}/procedimentos-hp"),
         ("GET", URL),
+        ("GET", f"{BASE}/busca?codigo={SO_HP}"),
         ("GET", f"{URL}/{SO_HP}"),
         ("POST", f"{URL}/{SO_HP}/recebimentos"),
         ("POST", f"{URL}/{SO_HP}/nao-conformidades"),
+        ("POST", f"{BASE}/nao-conformidades"),
+        ("GET", f"{BASE}/nao-conformidades/1"),
+        ("POST", f"{BASE}/nao-conformidades/1/impressoes"),
+        ("GET", f"{BASE}/exames/1"),
+        ("POST", f"{BASE}/exames/1/impressoes"),
     ],
 )
 async def test_requisicao_sem_token_recebe_401(anonimo, metodo, rota):
@@ -1328,22 +1640,22 @@ async def test_requisicao_sem_token_recebe_401(anonimo, metodo, rota):
     assert resposta.status_code == 401
 
 
-# --- Critério 9: auditoria ---
+# --- Auditoria ---
 async def test_recebimento_gera_auditoria_completa(api, banco):
-    await receber(api, SO_HP, 1)
+    await receber(api, SO_HP, "HP")
 
     logs = await consultar(banco, select(AuditLog))
     assert len(logs) == 1
     log = logs[0]
     assert log.usuario == USUARIO
     assert log.categoria == "NEGOCIO_CLINICO"
-    assert log.acao == "RECEBER_AMOSTRA"
+    assert log.acao == "RECEBER_EXAME"
     assert log.ip_origem == "127.0.0.1"
-    assert json.loads(log.dados_anteriores) == {"status": None}
+    assert json.loads(log.dados_anteriores) == {"situacao": "AGUARDANDO", "nao_conformidades_pendentes": []}
     novos = json.loads(log.dados_novos)
-    assert novos["status"] == "RECEBIDO"
-    assert novos["numero_interno"] == "HP 1"
-    assert novos["amostras_recebidas"] == [1]
+    assert novos["numero_interno"] == numero(1)
+    assert novos["tipo"] == "HP"
+    assert novos["amostras"] == [1]
     assert novos["quantidade_pecas"] == DADOS_HP["quantidade_pecas"]
     assert novos["urgente"] is False
     assert novos["checklist"] == CHECKLIST
@@ -1358,22 +1670,23 @@ async def test_nao_conformidade_gera_auditoria_completa(api, banco):
     assert log.categoria == "NEGOCIO_CLINICO"
     assert log.acao == "REGISTRAR_NAO_CONFORMIDADE"
     assert log.ip_origem == "127.0.0.1"
-    assert json.loads(log.dados_anteriores) == {"status": None}
+    assert log.dados_anteriores is None
     novos = json.loads(log.dados_novos)
-    assert novos["status"] == "DEVOLVIDO"
-    assert novos["observacao"] == "Frasco sem etiqueta."
+    assert novos["situacao"] == "AGUARDANDO_NOVA_AMOSTRA"
+    assert novos["tipo_exame"] == "HP"
+    assert novos["detalhamento"] == "Frasco sem etiqueta."
     assert novos["numero_cmce"] == "12345"
 
 
-async def test_duas_bancadas_geram_uma_auditoria_por_exame(api, banco):
-    await receber(api, CO_E_HP, 1, 2)
+async def test_dois_tipos_geram_uma_auditoria_por_exame(api, banco):
+    await receber(api, CO_E_HP, "CO", "HP")
 
     total = await consultar(banco, select(func.count()).select_from(AuditLog))
     assert total == [2]
 
 
 async def test_mutacao_recusada_nao_gera_auditoria(api, banco):
-    await api.post(f"{URL}/{SO_HP}/recebimentos", json={"amostras": [amostra(1)]})
+    await receber(api, SO_HP, exame("HP", checklist=None))
 
     assert await consultar(banco, select(AuditLog)) == []
 
@@ -1569,79 +1882,6 @@ async def test_sql_de_solicitacao_nao_tem_comando_de_escrita():
         ), arquivo.name
 
 
-# --- Processamento parcial: cada bancada é gravada em transação própria ---
-def _falhar_no_tipo(monkeypatch, tipo: str, erro: Exception) -> None:
-    """Faz a gravação do exame do tipo informado falhar, mantendo as demais."""
-    from src.providers.implementations.recebimento_sqlalchemy_provider import (
-        RecebimentoSqlalchemyProvider,
-    )
-
-    original = RecebimentoSqlalchemyProvider.registrar_recebimento
-
-    async def registrar(self, exames, usuario, momento):
-        """Levanta o erro para o tipo escolhido e delega o resto ao provider real."""
-        if exames[0]["tipo"] == tipo:
-            raise erro
-        return await original(self, exames, usuario, momento)
-
-    monkeypatch.setattr(RecebimentoSqlalchemyProvider, "registrar_recebimento", registrar)
-
-
-async def test_falha_em_uma_bancada_nao_impede_as_demais(api, banco, monkeypatch):
-    _falhar_no_tipo(monkeypatch, "CG", HTTPException(status_code=503, detail="Sistema ocupado."))
-
-    resposta = await receber(api, TRES_BANCADAS, 1, 2, 3)
-
-    assert resposta.status_code == 201
-    corpo = resposta.json()
-    assert sorted(exame["tipo"] for exame in corpo["exames"]) == ["CCV", "HP"]
-    assert corpo["falhas"] == [
-        {"tipo": "CG", "amostras": [2], "codigo_http": 503, "detail": "Sistema ocupado."}
-    ]
-    assert sorted(exame.tipo for exame in await consultar(banco, select(Exame))) == ["CCV", "HP"]
-    assert len(await consultar(banco, select(AuditLog))) == 2
-
-
-async def test_erro_inesperado_em_uma_bancada_vira_falha_sem_vazar_detalhes(api, banco, monkeypatch):
-    _falhar_no_tipo(monkeypatch, "HP", RuntimeError("detalhe interno secreto"))
-
-    resposta = await receber(api, TRES_BANCADAS, 1, 2, 3)
-
-    assert resposta.status_code == 201
-    falha = resposta.json()["falhas"][0]
-    assert falha["tipo"] == "HP" and falha["codigo_http"] == 500
-    assert "secreto" not in falha["detail"]
-    assert sorted(exame.tipo for exame in await consultar(banco, select(Exame))) == ["CCV", "CG"]
-
-
-async def test_todas_as_bancadas_falhando_mantem_o_erro_http_anterior(api, banco, monkeypatch):
-    _falhar_no_tipo(monkeypatch, "HP", HTTPException(status_code=503, detail="Sistema ocupado."))
-
-    resposta = await receber(api, SO_HP, 1)
-
-    assert resposta.status_code == 503
-    assert await consultar(banco, select(Exame)) == []
-
-
-async def test_bancada_ja_recebida_nao_impede_as_outras(api, banco):
-    await receber(api, TRES_BANCADAS, 3)  # recebe só o HP
-
-    resposta = await receber(api, TRES_BANCADAS, 1, 2, 3)
-
-    assert resposta.status_code == 201
-    corpo = resposta.json()
-    assert sorted(exame["tipo"] for exame in corpo["exames"]) == ["CCV", "CG"]
-    assert [(falha["tipo"], falha["codigo_http"]) for falha in corpo["falhas"]] == [("HP", 409)]
-    assert "HP 1" in corpo["falhas"][0]["detail"]
-
-
-async def test_recebimento_completo_nao_traz_falhas(api, banco):
-    resposta = await receber(api, TRES_BANCADAS, 1, 2, 3)
-
-    assert resposta.status_code == 201
-    assert resposta.json()["falhas"] == []
-    assert len(resposta.json()["exames"]) == 3
-    
 
 # --- Etiqueta não encontrada (404) x falha técnica (503) ---
 class ProviderIndisponivel(SolicitacaoProviderInterface):
@@ -1681,7 +1921,7 @@ async def test_codigo_inexistente_mantem_mensagem_de_solicitacao(api):
 
 
 async def test_recebimento_de_etiqueta_inexistente_retorna_404_sem_gravar(api, banco):
-    resposta = await receber(api, "9999999", 1)
+    resposta = await receber(api, "9999999", "HP")
 
     assert resposta.status_code == 404
     assert await consultar(banco, select(Exame)) == []
@@ -1704,14 +1944,15 @@ async def test_postgres_sem_conexao_retorna_503_e_nao_none():
     assert erro.value.status_code == 503
 
 
+
 # --- Fila de prioridade para urgências ---
 async def test_urgentes_vem_primeiro_em_todas_as_paginas(api):
     primeira = (await api.get(f"{URL}?pagina=1&por_pagina=1&somente_recebiveis=false")).json()
     segunda = (await api.get(f"{URL}?pagina=2&por_pagina=1&somente_recebiveis=false")).json()
     terceira = (await api.get(f"{URL}?pagina=3&por_pagina=1&somente_recebiveis=false")).json()
 
-    assert primeira["solicitacoes"][0]["codigo"] == CO_E_HP
-    assert segunda["solicitacoes"][0]["codigo"] == CO
+    assert primeira["solicitacoes"][0]["codigo"] == CO
+    assert segunda["solicitacoes"][0]["codigo"] == CO_E_HP
     assert terceira["solicitacoes"][0]["urgente"] is False
 
 
@@ -1728,18 +1969,18 @@ async def test_lista_marca_urgencia_com_a_mesma_regra_do_detalhe(api):
 
 
 async def test_hp_gravado_como_urgente_destaca_a_linha_sem_furar_a_fila(api):
-    await receber(api, SO_HP, 1, dados_hp={**DADOS_HP, "urgente": True})
+    await receber(api, SO_HP, exame("HP", urgente=True))
 
     solicitacoes = (await api.get(f"{URL}?por_pagina=100&somente_recebiveis=false")).json()["solicitacoes"]
     codigos = [item["codigo"] for item in solicitacoes]
     linhas = {item["codigo"]: item for item in solicitacoes}
 
     assert linhas[SO_HP]["urgente"] is True
-    assert codigos[:2] == [CO_E_HP, CO]
+    assert codigos[:2] == [CO, CO_E_HP]
 
 
 async def test_co_ja_recebido_perde_a_prioridade_mas_continua_marcado(api):
-    resposta = await receber(api, CO, 1)
+    resposta = await receber(api, CO, "CO")
     assert resposta.status_code == 201
 
     solicitacoes = (await api.get(f"{URL}?por_pagina=100&somente_recebiveis=false")).json()["solicitacoes"]
@@ -1820,7 +2061,7 @@ async def test_filtro_por_bancada_nao_diferencia_maiusculas_e_ignora_bancada_des
     com_co = await todas_as_solicitacoes(api, "&filtro_bancada=co")
     sem_bancada = await todas_as_solicitacoes(api, "&filtro_bancada=XYZ")
 
-    assert [item["codigo"] for item in com_co] == [CO_E_HP, CO]
+    assert [item["codigo"] for item in com_co] == [CO, CO_E_HP]
     assert all("CO" in item["bancadas"] for item in com_co)
     assert sem_bancada == []
 
@@ -1859,10 +2100,10 @@ async def test_ordenacao_escolhida_vale_no_lugar_da_prioridade_de_urgencia(api):
     padrao = await todas_as_solicitacoes(api)
     por_data = await todas_as_solicitacoes(api, "&ordenar_por=data&direcao=desc")
 
-    assert [item["codigo"] for item in padrao[:2]] == [CO_E_HP, CO]
+    assert [item["codigo"] for item in padrao[:2]] == [CO, CO_E_HP]
     datas = [item["data_solicitacao"] for item in por_data]
     assert datas == sorted(datas, reverse=True)
-    assert [item["codigo"] for item in por_data[:2]] != [CO_E_HP, CO]
+    assert [item["codigo"] for item in por_data[:2]] != [CO, CO_E_HP]
 
 
 async def test_ordenacao_e_filtro_juntos_mantem_a_paginacao_consistente(api):

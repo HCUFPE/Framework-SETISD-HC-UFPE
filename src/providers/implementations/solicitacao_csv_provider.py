@@ -126,22 +126,24 @@ class SolicitacaoCsvProvider(SolicitacaoProviderInterface):
             )
             and _passa_na_consulta(linhas, filtros, codigos_lab_filtro)
         ]
+        # UC001: Congelação ainda não recebida no topo; as demais da mais antiga para a mais recente.
         selecionadas.sort(
             key=lambda grupo: (
-                grupo[0] not in excluidas
-                and any(
-                    limpar_texto(linha["codigo_lab"]) in urgentes
-                    and (permitidos is None or limpar_texto(linha["cod_status_item"]) in permitidos)
-                    for linha in grupo[1]
+                not (
+                    grupo[0] not in excluidas
+                    and any(
+                        limpar_texto(linha["codigo_lab"]) in urgentes
+                        and (permitidos is None or limpar_texto(linha["cod_status_item"]) in permitidos)
+                        for linha in grupo[1]
+                    )
                 ),
                 converter_data(grupo[1][0]["data_solicitacao"]) or "",
                 int(grupo[0]),
             ),
-            reverse=True,
         )
         if ordenar_por:
             # A ordenação escolhida vale no lugar da padrão. O sort é estável, então os empates
-            # continuam da mais recente para a mais antiga, como acima.
+            # continuam da mais antiga para a mais recente, como acima.
             selecionadas.sort(
                 key=lambda grupo: _chave_de_ordenacao(ordenar_por, grupo[0], grupo[1]),
                 reverse=consulta.get("direcao") == "desc",
