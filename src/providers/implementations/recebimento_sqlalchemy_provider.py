@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TypeVar
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -13,6 +13,7 @@ from ...models.exame import (
     Amostra,
     BancadaLaboratorio,
     ConferenciaAmostra,
+    Congelacao,
     ETAPA_RECEPCAO,
     Exame,
     Impressao,
@@ -51,6 +52,12 @@ def _exame_para_dict(exame: Exame) -> Dict[str, Any]:
         "procedimento_id": exame.procedimento_id,
         "exame_origem_id": exame.exame_origem_id,
         "referencia_hp": exame.referencia_hp,
+        "externo": bool(exame.externo),
+        "caminho_externo": exame.caminho_externo,
+        "etapa_inicial": exame.etapa_inicial,
+        "etapas_realizadas_fora": list(exame.etapas_realizadas_fora or []),
+        "referencia_externa": exame.referencia_externa,
+        "numero_cmce": exame.numero_cmce,
         "recebido_por": exame.recebido_por,
         "recebido_em": exame.recebido_em,
     }
@@ -299,6 +306,13 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
         )
         return list(resultado.scalars())
 
+    async def listar_tipos_recebidos(self) -> List[Tuple[str, str]]:
+        """Retorna os pares (código da solicitação, tipo do exame) já recebidos no sistema."""
+        resultado = await self.session.execute(
+            select(Exame.codigo_solicitacao, Exame.tipo).where(Exame.deleted_at.is_(None)).distinct()
+        )
+        return [(codigo, tipo) for codigo, tipo in resultado.all()]
+
     async def _exame_completo(self, condicao: Any) -> Optional[Dict[str, Any]]:
         """Busca um exame pela condição e o retorna com amostras, procedimento e origem."""
         origem = aliased(Exame)
@@ -469,18 +483,27 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
                     origem=dados["origem"],
                     especialidade=dados["especialidade"],
                     unidade=dados["unidade"],
-                    etapa_atual=ETAPA_RECEPCAO,
+                    # CO nasce na Congelação (RF024); o externo de revisão ou de IHQ, na etapa escolhida (RF022).
+                    etapa_atual=dados.get("etapa_atual") or ETAPA_RECEPCAO,
                     urgente=bool(dados.get("urgente")),
                     quantidade_pecas=dados.get("quantidade_pecas"),
                     procedimento_id=dados.get("procedimento_id"),
                     exame_origem_id=exame_origem_id,
                     referencia_hp=dados.get("referencia_hp"),
+                    externo=bool(dados.get("externo")),
+                    caminho_externo=dados.get("caminho_externo"),
+                    etapa_inicial=dados.get("etapa_inicial"),
+                    etapas_realizadas_fora=dados.get("etapas_realizadas_fora"),
+                    referencia_externa=dados.get("referencia_externa"),
+                    numero_cmce=dados.get("numero_cmce"),
                     recebido_por=usuario,
                     recebido_em=momento,
                 )
                 self.session.add(exame)
                 await self.session.flush()
                 ids_por_tipo[exame.tipo] = exame.id
+                if dados.get("criar_congelacao"):
+                    self.session.add(Congelacao(exame_id=exame.id, laudo_copiado_aghu=False))
                 amostras = await self._gravar_amostras(exame, dados["amostras"], usuario, momento)
                 resolvidas = await self._resolver_nao_conformidades(
                     dados["codigo_solicitacao"], dados["tipo"], exame.id, usuario, momento

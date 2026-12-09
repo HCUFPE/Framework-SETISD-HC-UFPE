@@ -111,6 +111,8 @@ class SolicitacaoCsvProvider(SolicitacaoProviderInterface):
         urgentes = set(codigos_lab_urgentes)
         excluidas = set(codigos_excluidas_da_prioridade)
         permitidos = None if codigos_status is None else set(codigos_status)
+        # Amostras de exames já recebidos no sistema ("codigo:codigo_lab") não contam como recebíveis.
+        recebidos = set(consulta.get("itens_recebidos") or [])
 
         grupos: Dict[str, List[Dict[str, str]]] = {}
         for linha in self._ler_todas():
@@ -122,6 +124,7 @@ class SolicitacaoCsvProvider(SolicitacaoProviderInterface):
             if any(
                 limpar_texto(linha["codigo_lab"]) in laboratorios
                 and (permitidos is None or limpar_texto(linha["cod_status_item"]) in permitidos)
+                and f"{codigo}:{limpar_texto(linha['codigo_lab'])}" not in recebidos
                 for linha in linhas
             )
             and _passa_na_consulta(linhas, filtros, codigos_lab_filtro)

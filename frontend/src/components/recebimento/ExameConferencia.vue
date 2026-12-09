@@ -41,6 +41,15 @@
     </p>
 
     <p
+      v-if="exame.tipo === 'CO' && !exame.recebido"
+      class="px-3 py-2 rounded-md border border-red-300 bg-red-50 text-sm font-medium text-red-900"
+      data-testid="aviso-congelacao"
+    >
+      Congelação: ao concluir, acione o residente de plantão, o patologista e o técnico. O CO segue direto para a fila
+      da Congelação, sem Macroscopia nem Processamento.
+    </p>
+
+    <p
       v-if="semFrasco"
       class="px-3 py-2 rounded-md border border-gray-200 bg-gray-100 text-sm text-gray-700"
       data-testid="ihq-sem-frasco"
@@ -141,6 +150,76 @@
         </div>
       </fieldset>
 
+      <fieldset v-if="store.ehExterno" class="border-t border-gray-200 pt-3" data-testid="como-chegou">
+        <legend class="text-base font-bold text-gray-800">Como o material chegou (Paciente Externo)</legend>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+          <label
+            v-for="caminho in CAMINHOS_EXTERNOS"
+            :key="caminho.valor"
+            class="flex items-start gap-2 px-3 py-2 rounded-md border text-sm min-h-11"
+            :class="
+              caminhoValido(caminho.valor, exame.tipo)
+                ? conferencia.caminhoExterno === caminho.valor
+                  ? 'border-paper-primary bg-cyan-50 cursor-pointer'
+                  : 'border-gray-200 cursor-pointer'
+                : 'border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed'
+            "
+            :data-caminho="caminho.valor"
+          >
+            <input
+              v-model="conferencia.caminhoExterno"
+              type="radio"
+              class="h-5 w-5 mt-0.5"
+              :name="`caminho-${exame.tipo}`"
+              :value="caminho.valor"
+              :disabled="!caminhoValido(caminho.valor, exame.tipo)"
+            >
+            <span>
+              <span class="block font-bold">{{ caminho.rotulo }}</span>
+              <span class="block text-xs" :class="caminhoValido(caminho.valor, exame.tipo) ? 'text-gray-600' : ''">
+                {{ caminho.descricao }}
+              </span>
+            </span>
+          </label>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
+          <div class="form-group">
+            <span class="form-label">Etapas feitas fora</span>
+            <div class="flex flex-wrap items-center gap-4 mt-2 text-sm">
+              <label v-for="etapa in ETAPAS_FEITAS_FORA" :key="etapa.valor" class="flex items-center gap-2 min-h-11 cursor-pointer">
+                <input v-model="conferencia.etapasFeitasFora" type="checkbox" class="h-5 w-5" :value="etapa.valor">
+                {{ etapa.rotulo }}
+              </label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label :for="`referencia-externa-${exame.tipo}`" class="form-label">Referência do exame de origem</label>
+            <input
+              :id="`referencia-externa-${exame.tipo}`"
+              v-model="conferencia.referenciaExterna"
+              type="text"
+              maxlength="200"
+              autocomplete="off"
+              placeholder="Instituição e nº do bloco ou lâmina"
+              class="form-control"
+              data-testid="referencia-externa"
+            >
+          </div>
+          <div class="form-group">
+            <label :for="`cmce-${exame.tipo}`" class="form-label">Nº do agendamento no CMCE</label>
+            <input
+              :id="`cmce-${exame.tipo}`"
+              v-model="conferencia.numeroCmce"
+              type="text"
+              maxlength="30"
+              autocomplete="off"
+              class="form-control"
+              data-testid="numero-cmce"
+            >
+          </div>
+        </div>
+      </fieldset>
+
       <fieldset class="border-t border-gray-200 pt-3" data-testid="dados-complementares">
         <legend class="text-base font-bold text-gray-800">Dados complementares {{ exame.tipo === 'HP' ? 'do HP' : '' }}</legend>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
@@ -214,6 +293,11 @@
       <div v-if="exame.recebido.procedimento"><dt class="inline">Procedimento: </dt><dd class="inline font-medium">{{ exame.recebido.procedimento }}</dd></div>
       <div v-if="exame.recebido.numero_exame_origem"><dt class="inline">Origem: </dt><dd class="inline font-medium">{{ exame.recebido.numero_exame_origem }}</dd></div>
       <div v-if="exame.recebido.referencia_hp"><dt class="inline">HP de origem: </dt><dd class="inline font-medium">{{ exame.recebido.referencia_hp }}</dd></div>
+      <div v-if="exame.recebido.caminho_externo">
+        <dt class="inline">Externo: </dt><dd class="inline font-medium">{{ rotuloDoCaminho(exame.recebido.caminho_externo) }}</dd>
+      </div>
+      <div v-if="exame.recebido.referencia_externa"><dt class="inline">Origem externa: </dt><dd class="inline font-medium">{{ exame.recebido.referencia_externa }}</dd></div>
+      <div v-if="exame.recebido.numero_cmce"><dt class="inline">CMCE: </dt><dd class="inline font-medium">{{ exame.recebido.numero_cmce }}</dd></div>
       <div v-if="exame.recebido.urgente"><dd class="inline font-bold text-red-700">Urgente</dd></div>
       <div>
         <router-link :to="`/recebimento/concluido?exames=${exame.recebido.id}`" class="font-bold text-paper-primary-hover hover:underline">
@@ -227,9 +311,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
+  CAMINHOS_EXTERNOS,
+  caminhoValido,
+  ETAPAS_FEITAS_FORA,
   formatarMomento,
   TOTAL_ITENS_CHECKLIST,
   useRecebimentoStore,
+  type CaminhoExterno,
   type ConferenciaDoExame,
   type ExameDaSolicitacao,
 } from '../../stores/recebimento';
@@ -248,5 +336,8 @@ const store = useRecebimentoStore();
 const editavel = computed(() => props.exame.recebivel && props.conferencia.receber);
 const origem = computed(() => (props.exame.recebido ? null : store.origemDoExame(props.exame.tipo)));
 const semFrasco = computed(() => editavel.value && store.semFrascoProprio(props.exame.tipo));
+/** Nome do caminho do externo para o exame já recebido. */
+const rotuloDoCaminho = (caminho: CaminhoExterno) =>
+  CAMINHOS_EXTERNOS.find((item) => item.valor === caminho)?.rotulo ?? caminho;
 const todosMarcados = computed(() => store.itensConferidos(props.conferencia) === TOTAL_ITENS_CHECKLIST);
 </script>

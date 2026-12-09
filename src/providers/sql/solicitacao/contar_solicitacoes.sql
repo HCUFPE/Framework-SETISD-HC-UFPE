@@ -11,6 +11,7 @@ FROM
         WHERE
             CAST(codigo_lab AS TEXT) = ANY(:codigos_lab)
             AND (NOT :filtrar_status OR cod_status_item = ANY(:codigos_status))
+            AND NOT (CAST(codigo_solicitacao AS TEXT) || ':' || CAST(codigo_lab AS TEXT) = ANY(:itens_recebidos))
             AND (CAST(:filtro_codigo AS TEXT) IS NULL
                 OR STRPOS(CAST(codigo_solicitacao AS TEXT), CAST(:filtro_codigo AS TEXT)) > 0)
             AND (CAST(:filtro_data AS DATE) IS NULL OR data_solicitacao = CAST(:filtro_data AS DATE))

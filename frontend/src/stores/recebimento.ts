@@ -7,6 +7,9 @@ import api from '../services/api';
 // ---------------------------------------------------------------------------
 
 export type TipoExame = 'HP' | 'CO' | 'IHQ' | 'CG' | 'CCV';
+/** Como o material do Paciente Externo chegou (RF022). */
+export type CaminhoExterno = 'FRASCO' | 'REVISAO' | 'IHQ_EXTERNA';
+export type EtapaFeitaFora = 'MACROSCOPIA' | 'PROCESSAMENTO';
 
 export interface ConferenciaGravada {
   conferido_por: string;
@@ -32,6 +35,12 @@ export interface ExameGravado {
   etapa_atual: string;
   quantidade_pecas: number | null;
   referencia_hp: string | null;
+  externo?: boolean;
+  caminho_externo?: CaminhoExterno | null;
+  etapa_inicial?: string | null;
+  etapas_realizadas_fora?: EtapaFeitaFora[];
+  referencia_externa?: string | null;
+  numero_cmce?: string | null;
   recebido_por: string;
   recebido_em: string;
   procedimento?: string | null;
@@ -108,7 +117,14 @@ export interface Solicitacao {
   nao_conformidades: NaoConformidadeGravada[];
 }
 
-export type SituacaoSolicitacao = 'AGUARDANDO' | 'PARCIAL' | 'RECEBIDA' | 'DEVOLVIDA' | 'BLOQUEADA';
+/**
+ * Situação na lista da Recepção. A lista só traz solicitações com amostra ainda recebível, então
+ * não mostra "Recebida" nem "Sem exame recebível": essas são achadas pela Consulta.
+ */
+export type SituacaoNaLista = 'AGUARDANDO' | 'PARCIAL' | 'DEVOLVIDA';
+
+/** Situação no detalhe (conferência), que também abre solicitações já recebidas ou bloqueadas. */
+export type SituacaoSolicitacao = SituacaoNaLista | 'RECEBIDA' | 'BLOQUEADA';
 
 export const SITUACOES: Record<SituacaoSolicitacao, { rotulo: string; classe: string }> = {
   AGUARDANDO: { rotulo: 'Aguardando recebimento', classe: 'bg-amber-100 text-amber-800' },
@@ -116,6 +132,12 @@ export const SITUACOES: Record<SituacaoSolicitacao, { rotulo: string; classe: st
   RECEBIDA: { rotulo: 'Recebida', classe: 'bg-green-100 text-green-800' },
   DEVOLVIDA: { rotulo: 'Devolvida à origem', classe: 'bg-orange-100 text-orange-800' },
   BLOQUEADA: { rotulo: 'Sem exame recebível', classe: 'bg-gray-200 text-gray-700' },
+};
+
+export const SITUACOES_NA_LISTA: Record<SituacaoNaLista, { rotulo: string; classe: string }> = {
+  AGUARDANDO: SITUACOES.AGUARDANDO,
+  PARCIAL: SITUACOES.PARCIAL,
+  DEVOLVIDA: SITUACOES.DEVOLVIDA,
 };
 
 export const SITUACOES_NC: Record<SituacaoNaoConformidade, string> = {
@@ -137,7 +159,7 @@ export interface LinhaDaLista {
   amostras_recebiveis: number;
   numeros_internos: string[];
   motivo_devolucao: string | null;
-  situacao: SituacaoSolicitacao;
+  situacao: SituacaoNaLista;
 }
 
 /** Colunas da lista que o backend sabe ordenar e filtrar (as que vêm do AGHU). */
@@ -198,6 +220,11 @@ export interface ConferenciaDoExame {
   procedimentoId: number | null;
   referenciaHp: string;
   descricoes: Record<number, string>;
+  // Só na origem Paciente Externo (RF006, RF022).
+  caminhoExterno: CaminhoExterno;
+  etapasFeitasFora: EtapaFeitaFora[];
+  referenciaExterna: string;
+  numeroCmce: string;
 }
 
 export interface DadosNaoConformidade {
@@ -245,12 +272,58 @@ export interface TermoNaoConformidade extends NaoConformidadeGravada {
 export const TIPO_HP: TipoExame = 'HP';
 export const TIPO_IHQ: TipoExame = 'IHQ';
 export const TIPO_CO: TipoExame = 'CO';
-/** Exame de origem de cada tipo: a IHQ usa o material do HP, da CG ou da CCV; o HP, a sobra da CO. */
+/**
+ * Exame de origem de cada tipo (mesma regra do backend): a IHQ usa o material do HP. O HP da sobra
+ * da congelação é um HP comum, sem vínculo com a CO (vínculo em aberto com o HC).
+ */
 export const TIPOS_DE_ORIGEM: Partial<Record<TipoExame, TipoExame[]>> = {
-  IHQ: ['HP', 'CG', 'CCV'],
-  HP: ['CO'],
+  IHQ: ['HP'],
 };
 export const TODOS_OS_TIPOS: TipoExame[] = ['CO', 'HP', 'IHQ', 'CG', 'CCV'];
+export const ORIGEM_PACIENTE_EXTERNO = 'Paciente Externo';
+
+/** Caminhos do externo (mesma regra do backend): tipo aceito (null = qualquer) e etapa em que começa. */
+export const CAMINHOS_EXTERNOS: {
+  valor: CaminhoExterno;
+  rotulo: string;
+  descricao: string;
+  tipo: TipoExame | null;
+  setor: string | null;
+}[] = [
+  { valor: 'FRASCO', rotulo: 'Frasco', descricao: 'Fluxo normal', tipo: null, setor: null },
+  {
+    valor: 'REVISAO',
+    rotulo: 'Bloco ou lâmina para revisão',
+    descricao: 'Direto para a Microscopia, sem Macroscopia e Processamento (só HP)',
+    tipo: 'HP',
+    setor: 'Microscopia',
+  },
+  {
+    valor: 'IHQ_EXTERNA',
+    rotulo: 'Bloco e lâmina para IHQ',
+    descricao: 'Direto para o laboratório de IHQ (só IHQ)',
+    tipo: 'IHQ',
+    setor: 'Laboratório de IHQ',
+  },
+];
+export const ETAPAS_FEITAS_FORA: { valor: EtapaFeitaFora; rotulo: string }[] = [
+  { valor: 'MACROSCOPIA', rotulo: 'Macroscopia' },
+  { valor: 'PROCESSAMENTO', rotulo: 'Processamento' },
+];
+/** Primeiro setor depois da Recepção no caminho normal de cada tipo (04-modelo-dados, "Caminho por tipo"). */
+export const PROXIMO_SETOR: Record<TipoExame, string> = {
+  HP: 'Macroscopia',
+  CO: 'Congelação',
+  IHQ: 'Laboratório de IHQ',
+  CG: 'Processamento',
+  CCV: 'Processamento',
+};
+
+/** O caminho do externo vale para o tipo de exame? */
+export function caminhoValido(caminho: CaminhoExterno, tipo: TipoExame): boolean {
+  const regra = CAMINHOS_EXTERNOS.find((item) => item.valor === caminho);
+  return !!regra && (regra.tipo === null || regra.tipo === tipo);
+}
 export const NOMES_DOS_TIPOS: Record<TipoExame, string> = {
   HP: 'Histopatológico',
   CO: 'Congelação',
@@ -314,6 +387,10 @@ function criarConferencia(exame: ExameDaSolicitacao): ConferenciaDoExame {
     procedimentoId: exame.procedimento_sugerido_id,
     referenciaHp: '',
     descricoes: {},
+    caminhoExterno: 'FRASCO',
+    etapasFeitasFora: [],
+    referenciaExterna: '',
+    numeroCmce: '',
   };
 }
 
@@ -340,6 +417,17 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
     conferencias.value.find((conferencia) => conferencia.tipo === tipo) ?? null;
 
   const marcadas = computed(() => conferencias.value.filter((conferencia) => conferencia.receber));
+  /** Solicitação de Paciente Externo: a Recepção escolhe como o material chegou (RF022). */
+  const ehExterno = computed(() => solicitacao.value?.origem === ORIGEM_PACIENTE_EXTERNO);
+
+  /** Primeiro setor depois da Recepção: o caminho do tipo ou, no externo, o caminho escolhido. */
+  function proximoSetor(conferencia: ConferenciaDoExame): string {
+    if (ehExterno.value) {
+      const caminho = CAMINHOS_EXTERNOS.find((item) => item.valor === conferencia.caminhoExterno);
+      if (caminho?.setor) return caminho.setor;
+    }
+    return PROXIMO_SETOR[conferencia.tipo];
+  }
   const tiposMarcados = computed(() => marcadas.value.map((conferencia) => conferencia.tipo));
 
   /**
@@ -347,6 +435,8 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
    * solicitação (mesma regra do backend).
    */
   function origemDoExame(tipo: TipoExame): { tipo: TipoExame; numero: string | null } | null {
+    // A IHQ externa chega com bloco e lâmina de outra instituição: não se vincula a HP do serviço.
+    if (ehExterno.value && conferenciaDoTipo(tipo)?.caminhoExterno === 'IHQ_EXTERNA') return null;
     for (const candidato of TIPOS_DE_ORIGEM[tipo] ?? []) {
       if (tiposMarcados.value.includes(candidato)) return { tipo: candidato, numero: null };
       const recebido = exameDoTipo(candidato)?.recebido;
@@ -399,6 +489,9 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
       }
     }
     if (!referenciaHpValida(conferencia)) return 'Use o formato HP-AAAA/N na referência do HP.';
+    if (ehExterno.value && !caminhoValido(conferencia.caminhoExterno, conferencia.tipo)) {
+      return `Escolha como o material do ${conferencia.tipo} chegou.`;
+    }
     return null;
   }
 
@@ -452,7 +545,8 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
       const params: Record<string, string | number | boolean> = {
         pagina,
         por_pagina: POR_PAGINA,
-        somente_recebiveis: false,
+        // Só as solicitações com amostra ainda recebível; as demais ficam na Consulta.
+        somente_recebiveis: true,
       };
       for (const [coluna, valor] of Object.entries(filtrosDaLista.value)) {
         const texto = valor.trim();
@@ -529,6 +623,12 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
     if (conferencia.tipo === TIPO_IHQ && !origemDoExame(TIPO_IHQ)) {
       pedido.referencia_hp = conferencia.referenciaHp.trim() || null;
     }
+    if (ehExterno.value) {
+      pedido.caminho_externo = conferencia.caminhoExterno;
+      pedido.etapas_realizadas_fora = conferencia.etapasFeitasFora;
+      pedido.referencia_externa = conferencia.referenciaExterna.trim() || null;
+      pedido.numero_cmce = conferencia.numeroCmce.trim() || null;
+    }
     return pedido;
   }
 
@@ -594,6 +694,8 @@ export const useRecebimentoStore = defineStore('recebimento', () => {
     limparFiltrosDaLista,
     exameDoTipo,
     marcadas,
+    ehExterno,
+    proximoSetor,
     origemDoExame,
     semFrascoProprio,
     itensConferidos,

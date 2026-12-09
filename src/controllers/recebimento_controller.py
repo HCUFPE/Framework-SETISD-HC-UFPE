@@ -22,6 +22,14 @@ from ..helpers.audit_helper import registrar_auditoria
 from ..helpers.etiqueta_helper import interpretar_codigo_lido, interpretar_etiqueta_interna
 from ..models.exame import (
     ACAO_DEVOLUCAO,
+    CAMINHO_FRASCO,
+    CAMINHO_IHQ_EXTERNA,
+    CAMINHO_REVISAO,
+    ETAPA_CONGELACAO,
+    ETAPA_IHQ,
+    ETAPA_MACROSCOPIA,
+    ETAPA_MICROSCOPIA,
+    ETAPA_PROCESSAMENTO,
     IMPRESSAO_ETIQUETA,
     IMPRESSAO_FICHA,
     IMPRESSAO_TERMO_NC,
@@ -38,13 +46,23 @@ TIPO_CO = "CO"
 TIPO_IHQ = "IHQ"
 ORDEM_DOS_TIPOS = ("CO", "HP", "IHQ", "CG", "CCV")
 ORIGEM_PACIENTE_EXTERNO = "Paciente Externo"
+# Caminho do externo: tipo de exame aceito e etapa em que ele começa (RF022). O frasco segue o fluxo normal.
+CAMINHOS_EXTERNOS = {
+    CAMINHO_FRASCO: (None, None),
+    CAMINHO_REVISAO: (TIPO_HP, ETAPA_MICROSCOPIA),
+    CAMINHO_IHQ_EXTERNA: (TIPO_IHQ, ETAPA_IHQ),
+}
+ETAPAS_FEITAS_FORA = (ETAPA_MACROSCOPIA, ETAPA_PROCESSAMENTO)
+CAMPOS_DO_EXTERNO = ("caminho_externo", "etapas_realizadas_fora", "referencia_externa", "numero_cmce")
 CATEGORIA_AUDITORIA = "NEGOCIO_CLINICO"
 # O ano do nº interno segue o calendário do hospital, não o UTC.
 FUSO_HOSPITAL = ZoneInfo("America/Recife")
 ITENS_CHECKLIST = ("sigla_confere", "descricao_confere", "recipientes_confere")
 PADRAO_REFERENCIA_HP = re.compile(r"^HP-\d{4}/[1-9]\d*$")
 # Exame de origem de cada tipo, em ordem de preferência (RF013, RF024).
-TIPOS_DE_ORIGEM = {TIPO_IHQ: ("HP", "CG", "CCV"), TIPO_HP: (TIPO_CO,)}
+# Vínculo automático com o exame de origem da mesma solicitação: IHQ → HP (RF013).
+# O HP da sobra da congelação é um exame independente, sem vínculo com o CO (pendência P14, RF024).
+TIPOS_DE_ORIGEM = {TIPO_IHQ: (TIPO_HP,)}
 
 SITUACAO_AGUARDANDO = "AGUARDANDO"
 SITUACAO_PARCIAL = "PARCIAL"
@@ -255,6 +273,22 @@ def _situacao(
     return SITUACAO_AGUARDANDO
 
 
+def _situacao_na_lista(
+    recebidos: Dict[str, Dict[str, Any]],
+    pendencias: List[Dict[str, Any]],
+) -> str:
+    """
+    Situação na lista padrão, que só traz solicitações com amostra ainda recebível: Recebida em
+    parte (algum exame já recebido), Devolvida à origem (não conformidade pendente) ou Aguardando
+    recebimento. Recebida e Sem exame recebível ficam só no detalhe (ver `_situacao`).
+    """
+    if recebidos:
+        return SITUACAO_PARCIAL
+    if pendencias:
+        return SITUACAO_DEVOLVIDA
+    return SITUACAO_AGUARDANDO
+
+
 def _solicitacao_urgente(exames: List[Dict[str, Any]], tipos: Dict[str, Any]) -> bool:
     """Regra única de urgência: exame gravado como urgente ou exame de CO (RF021)."""
     return any(exame["urgente"] for exame in exames) or TIPO_CO in tipos
@@ -287,8 +321,12 @@ def _resumo_para_lista(
     bancadas: Dict[str, Dict[str, str]],
     status_item: Dict[str, Dict[str, Any]],
     hoje: date,
+    somente_recebiveis: bool = True,
 ) -> Dict[str, Any]:
-    """Monta a linha de uma solicitação na lista inicial da Recepção."""
+    """
+    Monta a linha de uma solicitação na lista inicial da Recepção. Na lista padrão
+    (`somente_recebiveis`), a situação é uma das três da lista; na completa, a do detalhe.
+    """
     tipos = _itens_por_tipo(_itens_das_bancadas(solicitacao, bancadas))
     recebidos = {exame["tipo"]: exame for exame in exames}
     recebiveis = sum(
@@ -313,7 +351,11 @@ def _resumo_para_lista(
         "amostras_recebiveis": recebiveis,
         "numeros_internos": [exame["numero_interno"] for exame in exames],
         "motivo_devolucao": pendencias[-1]["motivo"] if pendencias else None,
-        "situacao": _situacao(tipos, recebidos, pendencias, solicitacao, status_item),
+        "situacao": (
+            _situacao_na_lista(recebidos, pendencias)
+            if somente_recebiveis
+            else _situacao(tipos, recebidos, pendencias, solicitacao, status_item)
+        ),
     }
 
 
@@ -332,6 +374,10 @@ async def listar_solicitacoes(
 
     Os filtros por coluna e a ordenação são aplicados no provider, antes da paginação, para
     valerem sobre todas as solicitações e não só sobre a página visível.
+
+    Com `somente_recebiveis` (padrão da tela), só entram solicitações com pelo menos uma amostra
+    recebível: status do AGHU que permite o recebimento e exame ainda não recebido no sistema.
+    As já recebidas e as só com EX, LI ou CA saem da lista e são encontradas pela Consulta.
     """
     bancadas = await recebimento_provider.listar_bancadas()
     status_item = await recebimento_provider.listar_status_item()
@@ -350,8 +396,18 @@ async def listar_solicitacoes(
         if bancada_filtrada is None
         else [codigo for codigo, dados in bancadas.items() if dados["bancada"] == bancada_filtrada.upper()]
     )
+    # Amostras dos exames já recebidos ("codigo:codigo_lab"), descontadas antes da paginação.
+    itens_recebidos: List[str] = []
+    if somente_recebiveis:
+        laboratorio_do_tipo = {dados["bancada"]: codigo for codigo, dados in bancadas.items()}
+        itens_recebidos = [
+            f"{codigo}:{laboratorio_do_tipo[tipo]}"
+            for codigo, tipo in await recebimento_provider.listar_tipos_recebidos()
+            if tipo in laboratorio_do_tipo
+        ]
     consulta = {
         "filtros": filtros_por_coluna,
+        "itens_recebidos": itens_recebidos,
         "codigos_lab_filtro": codigos_lab_filtro,
         "ordenar_por": ordenar_por,
         "direcao": direcao,
@@ -394,6 +450,7 @@ async def listar_solicitacoes(
                 bancadas,
                 status_item,
                 hoje,
+                somente_recebiveis,
             )
             for solicitacao in resultado["solicitacoes"]
         ],
@@ -415,6 +472,12 @@ def _exame_recebido_para_resposta(exame: Dict[str, Any]) -> Dict[str, Any]:
         "etapa_atual": exame["etapa_atual"],
         "quantidade_pecas": exame["quantidade_pecas"],
         "referencia_hp": exame["referencia_hp"],
+        "externo": exame.get("externo", False),
+        "caminho_externo": exame.get("caminho_externo"),
+        "etapa_inicial": exame.get("etapa_inicial"),
+        "etapas_realizadas_fora": exame.get("etapas_realizadas_fora") or [],
+        "referencia_externa": exame.get("referencia_externa"),
+        "numero_cmce": exame.get("numero_cmce"),
         "recebido_por": exame["recebido_por"],
         "recebido_em": _formatar_momento(exame["recebido_em"]),
     }
@@ -621,6 +684,42 @@ def _dados_da_amostra(
     }
 
 
+def _dados_do_externo(tipo: str, pedido: Dict[str, Any], origem: str) -> Dict[str, Any]:
+    """
+    Valida e monta os dados do exame externo (RF006, RF022).
+
+    Os campos só valem para a origem Paciente Externo; sem escolha, o externo segue pelo frasco.
+    A revisão é só do HP e começa na Microscopia; a IHQ externa é só da IHQ e começa no laboratório de IHQ.
+    """
+    informados = [campo for campo in CAMPOS_DO_EXTERNO if pedido.get(campo)]
+    if origem != ORIGEM_PACIENTE_EXTERNO:
+        if informados:
+            raise _erro(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"Exame {tipo}: como o material chegou, etapas feitas fora, referência de origem e nº CMCE "
+                f"só valem para a origem {ORIGEM_PACIENTE_EXTERNO}.",
+            )
+        return {}
+
+    caminho = pedido.get("caminho_externo") or CAMINHO_FRASCO
+    tipo_aceito, etapa_inicial = CAMINHOS_EXTERNOS[caminho]
+    if tipo_aceito is not None and tipo != tipo_aceito:
+        nome = "Bloco ou lâmina para revisão" if caminho == CAMINHO_REVISAO else "Bloco e lâmina para IHQ"
+        raise _erro(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"Exame {tipo}: \"{nome}\" só vale para exame {tipo_aceito}.",
+        )
+    etapas_fora = [etapa for etapa in ETAPAS_FEITAS_FORA if etapa in (pedido.get("etapas_realizadas_fora") or [])]
+    return {
+        "externo": True,
+        "caminho_externo": caminho,
+        "etapa_inicial": etapa_inicial,
+        "etapas_realizadas_fora": etapas_fora,
+        "referencia_externa": (pedido.get("referencia_externa") or "").strip() or None,
+        "numero_cmce": (pedido.get("numero_cmce") or "").strip() or None,
+    }
+
+
 async def receber_exames(
     codigo: str,
     pedidos: List[Dict[str, Any]],
@@ -667,7 +766,13 @@ async def receber_exames(
         if bloqueio:
             raise _erro(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Exame {tipo}: {bloqueio}")
 
-        tipo_origem = _tipo_de_origem(tipo, tipos_no_pedido, recebidos)
+        dados_externo = _dados_do_externo(tipo, pedido, solicitacao["origem"])
+        # A IHQ externa chega com bloco e lâmina de outra instituição: não se vincula a HP do serviço.
+        tipo_origem = (
+            None
+            if dados_externo.get("caminho_externo") == CAMINHO_IHQ_EXTERNA
+            else _tipo_de_origem(tipo, tipos_no_pedido, recebidos)
+        )
         # A IHQ recebida junto com o exame de origem não tem frasco próprio (UC006).
         sem_frasco_proprio = tipo == TIPO_IHQ and tipo_origem in tipos_no_pedido
         checklist = pedido.get("checklist")
@@ -696,6 +801,10 @@ async def receber_exames(
                 )
                 for item in itens
             ],
+            **dados_externo,
+            # O CO entra direto na fila da Congelação, sem Macroscopia nem Processamento (RF024).
+            "etapa_atual": ETAPA_CONGELACAO if tipo == TIPO_CO else dados_externo.get("etapa_inicial"),
+            "criar_congelacao": tipo == TIPO_CO,
         }
         if tipo == TIPO_HP:
             await _validar_dados_hp(pedido, recebimento_provider)
@@ -728,6 +837,13 @@ async def receber_exames(
                 "procedimento_id": exame["procedimento_id"],
                 "exame_origem_id": exame["exame_origem_id"],
                 "referencia_hp": exame["referencia_hp"],
+                "etapa_atual": exame["etapa_atual"],
+                "externo": exame["externo"],
+                "caminho_externo": exame["caminho_externo"],
+                "etapa_inicial": exame["etapa_inicial"],
+                "etapas_realizadas_fora": exame["etapas_realizadas_fora"],
+                "referencia_externa": exame["referencia_externa"],
+                "numero_cmce": exame["numero_cmce"],
                 "checklist": pedido.get("checklist"),
                 "amostras": [amostra["numero_amostra"] for amostra in exame["amostras"]],
             },

@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class RecebimentoProviderInterface(ABC):
@@ -83,6 +83,11 @@ class RecebimentoProviderInterface(ABC):
     @abstractmethod
     async def listar_codigos_com_exame_recebido(self, tipo: str) -> List[str]:
         """Retorna os códigos das solicitações que já têm exame recebido do tipo informado."""
+        pass
+
+    @abstractmethod
+    async def listar_tipos_recebidos(self) -> List[Tuple[str, str]]:
+        """Retorna os pares (código da solicitação, tipo do exame) já recebidos no sistema."""
         pass
 
     @abstractmethod

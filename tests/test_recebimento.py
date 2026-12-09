@@ -6,6 +6,7 @@ nº interno, não conformidade e impressões.
 Usam somente data/solicitacoes_aghu_exemplo.csv, com dados inventados no layout da view real.
 """
 import asyncio
+import csv
 import json
 import re
 from datetime import date, datetime, timezone
@@ -78,6 +79,7 @@ EXTERNO_COM_PRONTUARIO = "9000112"
 COM_LACUNAS = "9000113"
 DUAS_SIGLAS_NO_HP = "9000114"
 SEM_PRONTUARIO_FORA_DE_EXTERNO = "9000123"
+HP_E_IHQ = "9000124"  # Só existe no CSV da fixture csv_com_hp_e_ihq.
 SOLICITACAO_POR_STATUS = {
     "AC": "9000115",
     "EC": "9000116",
@@ -193,9 +195,10 @@ def bloco(dados: Dict[str, Any], tipo: str) -> Dict[str, Any]:
 class ProviderFixo(SolicitacaoProviderInterface):
     """Retorna uma solicitação montada pelo teste, para casos que não existem no CSV real."""
 
-    def __init__(self, itens: List[Dict[str, Any]]) -> None:
-        """Guarda as amostras da solicitação."""
+    def __init__(self, itens: List[Dict[str, Any]], origem: str = "Ambulatório") -> None:
+        """Guarda as amostras e a origem da solicitação."""
         self.itens = itens
+        self.origem = origem
 
     async def obter_solicitacao_por_codigo(self, codigo: str) -> Optional[Dict[str, Any]]:
         """Retorna a solicitação com as amostras recebidas no construtor."""
@@ -207,7 +210,7 @@ class ProviderFixo(SolicitacaoProviderInterface):
             "prontuario": "99999999",
             "especialidade": "TESTE",
             "convenio": "SUS",
-            "origem": "Ambulatório",
+            "origem": self.origem,
             "unidade": "TESTE",
             "informacoes_clinica": None,
             "itens": self.itens,
@@ -237,9 +240,9 @@ def item_fixo(
 def usar_provider_fixo():
     """Troca o provider de solicitações por um ProviderFixo com as amostras informadas."""
 
-    def trocar(*itens: Dict[str, Any]) -> None:
-        """Instala o provider com as amostras do teste."""
-        app.dependency_overrides[_get_solicitacao_csv_provider] = lambda: ProviderFixo(list(itens))
+    def trocar(*itens: Dict[str, Any], origem: str = "Ambulatório") -> None:
+        """Instala o provider com as amostras (e a origem) do teste."""
+        app.dependency_overrides[_get_solicitacao_csv_provider] = lambda: ProviderFixo(list(itens), origem)
 
     yield trocar
     app.dependency_overrides.pop(_get_solicitacao_csv_provider, None)
@@ -547,10 +550,23 @@ async def test_linha_da_lista_resume_a_solicitacao(api):
     assert linha["situacao"] == "AGUARDANDO"
 
 
-async def linha_da_lista(api: AsyncClient, codigo: str) -> Dict[str, Any]:
-    """Retorna a linha de uma solicitação na lista completa."""
-    dados = (await api.get(f"{URL}?por_pagina=100&somente_recebiveis=false")).json()
-    return next(item for item in dados["solicitacoes"] if item["codigo"] == codigo)
+async def linha_da_lista(api: AsyncClient, codigo: str, completa: bool = False) -> Optional[Dict[str, Any]]:
+    """Retorna a linha da solicitação na lista padrão (ou na completa), ou None se ela não aparecer."""
+    consulta = "&somente_recebiveis=false" if completa else ""
+    dados = (await api.get(f"{URL}?por_pagina=100{consulta}")).json()
+    return next((item for item in dados["solicitacoes"] if item["codigo"] == codigo), None)
+
+
+async def codigos_da_lista_padrao(api: AsyncClient, por_pagina: int = 100) -> List[str]:
+    """Percorre todas as páginas da lista padrão e devolve os códigos, na ordem."""
+    codigos: List[str] = []
+    pagina = 1
+    while True:
+        corpo = (await api.get(f"{URL}?pagina={pagina}&por_pagina={por_pagina}")).json()
+        codigos += [item["codigo"] for item in corpo["solicitacoes"]]
+        if pagina >= corpo["total_paginas"]:
+            return codigos
+        pagina += 1
 
 
 async def test_situacao_na_lista_acompanha_o_recebimento(api):
@@ -562,20 +578,114 @@ async def test_situacao_na_lista_acompanha_o_recebimento(api):
     assert parcial["numeros_internos"] == [numero(1, "CO")]
     assert parcial["amostras_recebiveis"] == 1
 
+    # Com todos os exames recebidos, ela sai da lista padrão; continua na completa e no detalhe.
     await receber(api, CO_E_HP, "HP")
-    recebida = await linha_da_lista(api, CO_E_HP)
+    assert await linha_da_lista(api, CO_E_HP) is None
+    recebida = await linha_da_lista(api, CO_E_HP, completa=True)
     assert recebida["situacao"] == "RECEBIDA"
     assert recebida["numeros_internos"] == [numero(1, "CO"), numero(1)]
     assert recebida["amostras_recebiveis"] == 0
+    assert (await api.get(f"{URL}/{CO_E_HP}")).json()["situacao"] == "RECEBIDA"
 
 
-async def test_situacao_devolvida_e_bloqueada_na_lista(api):
+async def test_situacao_devolvida_na_lista_e_bloqueada_so_no_detalhe(api):
     await devolver(api, SO_HP)
 
     devolvida = await linha_da_lista(api, SO_HP)
     assert devolvida["situacao"] == "DEVOLVIDA"
     assert devolvida["motivo_devolucao"] == MOTIVOS_INICIAIS[0]
-    assert (await linha_da_lista(api, SOLICITACAO_POR_STATUS["LI"]))["situacao"] == "BLOQUEADA"
+    so_li = SOLICITACAO_POR_STATUS["LI"]
+    assert await linha_da_lista(api, so_li) is None
+    assert (await linha_da_lista(api, so_li, completa=True))["situacao"] == "BLOQUEADA"
+    assert (await api.get(f"{URL}/{so_li}")).json()["situacao"] == "BLOQUEADA"
+
+
+# --- Lista padrão: só solicitações com amostra ainda recebível ---
+async def test_solicitacao_so_com_itens_li_nao_aparece_na_lista(api):
+    codigos = await codigos_da_lista_padrao(api)
+
+    assert SOLICITACAO_POR_STATUS["LI"] not in codigos
+    assert SOLICITACAO_POR_STATUS["CO"] in codigos
+
+
+async def test_solicitacao_com_todas_as_amostras_recebidas_nao_aparece(api):
+    assert SO_HP in await codigos_da_lista_padrao(api)
+
+    await receber(api, SO_HP, "HP")
+    await receber(api, TRES_BANCADAS, "CCV", "CG", "HP")
+
+    codigos = await codigos_da_lista_padrao(api)
+    assert SO_HP not in codigos
+    assert TRES_BANCADAS not in codigos
+
+
+async def test_situacoes_da_lista_padrao_sao_so_as_tres_da_recepcao(api):
+    await receber(api, CO_E_HP, "CO")
+    await devolver(api, SO_HP)
+    await receber(api, HP_TRES_AMOSTRAS, "HP")
+
+    corpo = (await api.get(f"{URL}?por_pagina=100")).json()
+
+    assert {item["situacao"] for item in corpo["solicitacoes"]} == {"AGUARDANDO", "PARCIAL", "DEVOLVIDA"}
+
+
+@pytest.fixture
+def csv_com_hp_e_ihq(monkeypatch, tmp_path):
+    """CSV de exemplo com mais uma solicitação: HP (amostra 1) e IHQ com status CO (amostra 2)."""
+    with CSV_EXEMPLO.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.DictReader(arquivo)
+        colunas = leitor.fieldnames
+        linhas = list(leitor)
+    modelo = next(linha for linha in linhas if linha["codigo_solicitacao"] == SO_HP)
+    novas = [
+        {**modelo, "codigo_solicitacao": HP_E_IHQ, "numero_amostra": "1"},
+        {
+            **modelo,
+            "codigo_solicitacao": HP_E_IHQ,
+            "numero_amostra": "2",
+            "codigo_lab": "209",
+            "sigla_exame": "IMUHI",
+            "nome_exame": "IMUNO-HISTOQUÍMICA",
+            "cod_status_item": "CO",
+            "status_item_exame": "COLETADO",
+        },
+    ]
+    caminho = tmp_path / "solicitacoes_com_hp_e_ihq.csv"
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.DictWriter(arquivo, fieldnames=colunas)
+        escritor.writeheader()
+        escritor.writerows(linhas + novas)
+    monkeypatch.setenv("SOLICITACAO_CSV_PATH", str(caminho))
+
+
+async def test_hp_recebido_e_ihq_ainda_recebivel_aparece_como_parcial(api, csv_com_hp_e_ihq):
+    resposta = await receber(api, HP_E_IHQ, "HP")
+    assert resposta.status_code == 201
+
+    linha = await linha_da_lista(api, HP_E_IHQ)
+
+    assert linha is not None
+    assert linha["situacao"] == "PARCIAL"
+    assert linha["numeros_internos"] == [numero(1)]
+    assert linha["amostras_recebiveis"] == 1
+
+
+async def test_total_e_paginacao_consideram_so_as_que_aparecem(api):
+    antes = (await api.get(f"{URL}?por_pagina=3")).json()["total"]
+
+    await receber(api, SO_HP, "HP")
+    await receber(api, CO, "CO")
+    await receber(api, CO_E_HP, "CO")  # Fica: o HP ainda é recebível.
+
+    corpo = (await api.get(f"{URL}?por_pagina=3")).json()
+    codigos = await codigos_da_lista_padrao(api, por_pagina=3)
+    assert corpo["total"] == antes - 2
+    assert corpo["total_paginas"] == -(-corpo["total"] // 3)
+    assert len(codigos) == len(set(codigos)) == corpo["total"]
+    assert SO_HP not in codigos and CO not in codigos
+    assert CO_E_HP in codigos
+    vazia = (await api.get(f"{URL}?pagina={corpo['total_paginas'] + 1}&por_pagina=3")).json()
+    assert vazia["solicitacoes"] == []
 
 
 async def test_laboratorio_inativo_sai_da_lista(api, banco):
@@ -1004,6 +1114,127 @@ async def test_paciente_externo_com_prontuario_guarda_o_prontuario(api, banco):
     assert gravado.especialidade is None
 
 
+# --- Exame externo: como o material chegou (RF006, RF022) ---
+ITEM_IHQ_EXTERNO = {"codigo_lab": "209", "sigla": "IMUHI"}
+
+
+async def test_externo_de_revisao_comeca_na_microscopia(api, banco):
+    pedido = exame(
+        "HP",
+        caminho_externo="REVISAO",
+        etapas_realizadas_fora=["MACROSCOPIA", "PROCESSAMENTO"],
+        referencia_externa="Hospital X, bloco B-123",
+        numero_cmce="CMCE-4567",
+    )
+
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, pedido)
+
+    assert resposta.status_code == 201, resposta.text
+    recebido = resposta.json()["exames"][0]
+    assert recebido["etapa_atual"] == "MICROSCOPIA"
+    assert recebido["caminho_externo"] == "REVISAO"
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.externo is True
+    assert gravado.caminho_externo == "REVISAO"
+    assert gravado.etapa_inicial == "MICROSCOPIA"
+    assert gravado.etapa_atual == "MICROSCOPIA"
+    assert gravado.etapas_realizadas_fora == ["MACROSCOPIA", "PROCESSAMENTO"]
+    assert gravado.referencia_externa == "Hospital X, bloco B-123"
+    assert gravado.numero_cmce == "CMCE-4567"
+    auditoria = (await consultar(banco, select(AuditLog).where(AuditLog.acao == "RECEBER_EXAME")))[0]
+    assert '"caminho_externo": "REVISAO"' in auditoria.dados_novos
+
+
+async def test_externo_de_ihq_comeca_no_laboratorio_de_ihq(api, banco, usar_provider_fixo):
+    usar_provider_fixo(item_fixo(**ITEM_IHQ_EXTERNO), origem="Paciente Externo")
+
+    resposta = await receber(
+        api, "9100001", exame("IHQ", caminho_externo="IHQ_EXTERNA", referencia_externa="Lab Y, lâmina 9")
+    )
+
+    assert resposta.status_code == 201, resposta.text
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.tipo == "IHQ"
+    assert gravado.externo is True
+    assert gravado.etapa_inicial == "IHQ"
+    assert gravado.etapa_atual == "IHQ"
+    assert gravado.exame_origem_id is None
+    assert gravado.referencia_externa == "Lab Y, lâmina 9"
+
+
+async def test_externo_pelo_frasco_segue_o_fluxo_normal(api, banco):
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, exame("HP", caminho_externo="FRASCO"))
+
+    assert resposta.status_code == 201, resposta.text
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.externo is True
+    assert gravado.caminho_externo == "FRASCO"
+    assert gravado.etapa_inicial is None
+    assert gravado.etapa_atual == "RECEPCAO"
+    assert gravado.etapas_realizadas_fora == []
+
+
+async def test_externo_sem_caminho_vale_o_frasco(api, banco):
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, "HP")
+
+    assert resposta.status_code == 201
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.externo is True
+    assert gravado.caminho_externo == "FRASCO"
+    assert gravado.etapa_atual == "RECEPCAO"
+
+
+async def test_exame_interno_nao_e_externo(api, banco):
+    resposta = await receber(api, SO_HP, "HP")
+
+    assert resposta.status_code == 201
+    gravado = (await consultar(banco, select(Exame)))[0]
+    assert gravado.externo is False
+    assert gravado.caminho_externo is None
+    assert gravado.etapa_inicial is None
+
+
+@pytest.mark.parametrize(
+    "extras",
+    [
+        {"caminho_externo": "FRASCO"},
+        {"caminho_externo": "REVISAO"},
+        {"etapas_realizadas_fora": ["MACROSCOPIA"]},
+        {"referencia_externa": "Hospital X"},
+        {"numero_cmce": "123"},
+    ],
+)
+async def test_dados_de_externo_em_origem_interna_sao_recusados(api, banco, extras):
+    resposta = await receber(api, SO_HP, exame("HP", **extras))
+
+    assert resposta.status_code == 422
+    assert "Paciente Externo" in resposta.json()["detail"]
+    assert await consultar(banco, select(Exame)) == []
+
+
+async def test_revisao_em_exame_de_ihq_e_recusada(api, banco, usar_provider_fixo):
+    usar_provider_fixo(item_fixo(**ITEM_IHQ_EXTERNO), origem="Paciente Externo")
+
+    resposta = await receber(api, "9100001", exame("IHQ", caminho_externo="REVISAO"))
+
+    assert resposta.status_code == 422
+    assert "só vale para exame HP" in resposta.json()["detail"]
+    assert await consultar(banco, select(Exame)) == []
+
+
+async def test_ihq_externa_em_exame_de_hp_e_recusada(api, banco):
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, exame("HP", caminho_externo="IHQ_EXTERNA"))
+
+    assert resposta.status_code == 422
+    assert "só vale para exame IHQ" in resposta.json()["detail"]
+
+
+async def test_caminho_externo_desconhecido_e_recusado(api):
+    resposta = await receber(api, EXTERNO_SEM_PRONTUARIO, exame("HP", caminho_externo="CORREIO"))
+
+    assert resposta.status_code in (400, 422)
+
+
 async def test_sem_prontuario_fora_de_paciente_externo_bloqueia(api):
     consulta = (await api.get(f"{URL}/{SEM_PRONTUARIO_FORA_DE_EXTERNO}")).json()["exames"][0]
     assert consulta["recebivel"] is False
@@ -1152,14 +1383,46 @@ async def test_ihq_recebida_depois_se_vincula_ao_hp_ja_recebido(api, banco, usar
     assert gravados["IHQ"].exame_origem_id == gravados["HP"].id
 
 
-async def test_hp_recebido_com_a_congelacao_fica_vinculado_a_ela(api, banco):
+async def test_hp_da_sobra_da_congelacao_e_um_hp_comum_sem_vinculo(api, banco):
+    """A sobra volta à Recepção e é recebida como HP comum, com número próprio (RF024, P14)."""
     resposta = await receber(api, CO_E_HP, "HP", "CO")
 
     assert resposta.status_code == 201
-    assert [item["tipo"] for item in resposta.json()["exames"]] == ["CO", "HP"]
+    assert [item["numero_interno"] for item in resposta.json()["exames"]] == [numero(1, "CO"), numero(1)]
     gravados = await exames_por_tipo(banco)
-    assert gravados["HP"].exame_origem_id == gravados["CO"].id
+    assert gravados["HP"].exame_origem_id is None
     assert gravados["CO"].exame_origem_id is None
+    assert gravados["HP"].etapa_atual == "RECEPCAO"
+
+
+async def test_hp_da_sobra_recebido_depois_tambem_nao_se_vincula(api, banco):
+    await receber(api, CO_E_HP, "CO")
+
+    resposta = await receber(api, CO_E_HP, "HP")
+
+    assert resposta.status_code == 201
+    gravados = await exames_por_tipo(banco)
+    assert gravados["HP"].exame_origem_id is None
+
+
+@pytest.mark.parametrize("codigo_lab,tipo", [("203", "CG"), ("139", "CCV")])
+async def test_ihq_nao_se_vincula_a_citologia(api, banco, usar_provider_fixo, codigo_lab, tipo):
+    usar_provider_fixo(
+        item_fixo(codigo_lab=codigo_lab, sigla="CITOP"),
+        item_fixo(codigo_lab="209", numero=2, sigla="IMUHI"),
+    )
+
+    # Sem HP na solicitação, a IHQ não usa o material da citologia: precisa do próprio checklist.
+    sem_checklist = await receber(api, SO_HP, tipo, {"tipo": "IHQ"})
+    assert sem_checklist.status_code == 422
+    assert "IHQ" in sem_checklist.json()["detail"]
+
+    resposta = await receber(api, SO_HP, tipo, "IHQ")
+
+    assert resposta.status_code == 201
+    gravados = await exames_por_tipo(banco)
+    assert gravados["IHQ"].exame_origem_id is None
+    assert len(await consultar(banco, select(ConferenciaAmostra))) == 2
 
 
 async def test_exame_sem_origem_na_solicitacao_fica_sem_vinculo(api, banco):
@@ -1834,6 +2097,7 @@ async def test_provider_postgres_lista_com_filtros_e_paginacao():
         "codigos_lab": ["207"],
         "filtrar_status": True,
         "codigos_status": ["CO"],
+        "itens_recebidos": [],
         "filtro_codigo": None,
         "filtro_data": None,
         "filtro_paciente": None,
@@ -2150,3 +2414,13 @@ async def test_provider_postgres_envia_filtros_e_ordenacao_como_parametros():
     assert sessao.parametros["filtrar_bancada"] is True
     assert (sessao.parametros["ordenar_por"], sessao.parametros["direcao"]) == ("paciente", "desc")
     assert "DROP TABLE" not in sessao.sql
+
+async def test_provider_postgres_envia_os_itens_recebidos_como_parametro():
+    sessao = SessaoFalsa([linha_da_view()])
+
+    await SolicitacaoPostgresProvider(sessao).listar_solicitacoes(
+        1, 10, ["CO"], ["207"], [], [], {"itens_recebidos": ["9000101:207"]}
+    )
+
+    assert sessao.parametros["itens_recebidos"] == ["9000101:207"]
+    assert "= ANY(:itens_recebidos)" in sessao.sql

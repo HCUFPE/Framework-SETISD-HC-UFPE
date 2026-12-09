@@ -62,6 +62,9 @@ class SolicitacaoProviderInterface(ABC):
           filtra; lista vazia não casa com nada).
         - "ordenar_por": uma das COLUNAS_ORDENAVEIS, e "direcao": "asc" ou "desc". Empates
           seguem da mais antiga para a mais recente (UC001).
+        - "itens_recebidos": textos "codigo_solicitacao:codigo_lab" de exames já recebidos no
+          sistema. Essas amostras não contam: a solicitação só entra se sobrar outra amostra que
+          atenda aos demais critérios (lista vazia ou ausente não tira nada).
 
         Formato de retorno: {"total": int, "solicitacoes": [...]}
         """

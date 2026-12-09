@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -31,6 +32,17 @@ from sqlalchemy import (
 from ..resources.database import Base
 
 ETAPA_RECEPCAO = "RECEPCAO"
+ETAPA_MACROSCOPIA = "MACROSCOPIA"
+ETAPA_PROCESSAMENTO = "PROCESSAMENTO"
+ETAPA_MICROSCOPIA = "MICROSCOPIA"
+ETAPA_IHQ = "IHQ"
+ETAPA_CONGELACAO = "CONGELACAO"  # Fila própria do CO, separada da Microscopia (RF024).
+ETAPA_ARQUIVO = "ARQUIVO"
+
+# Como o material do Paciente Externo chegou (RF022).
+CAMINHO_FRASCO = "FRASCO"
+CAMINHO_REVISAO = "REVISAO"
+CAMINHO_IHQ_EXTERNA = "IHQ_EXTERNA"
 
 MOMENTO_ANTES_RECEBIMENTO = "ANTES_RECEBIMENTO"
 MOMENTO_APOS_RECEBIMENTO = "APOS_RECEBIMENTO"
@@ -209,10 +221,44 @@ class Exame(Base):
     procedimento_id = Column(Integer, ForeignKey("procedimentos_hp.id"), nullable=True)
     exame_origem_id = Column(Integer, ForeignKey("exames.id"), nullable=True)  # IHQ → HP (RF013).
     referencia_hp = Column(String, nullable=True)  # HP anterior ao sistema, ex.: "HP-2025/24".
+    # Exame externo, origem Paciente Externo (RF006, RF022).
+    externo = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    caminho_externo = Column(String, nullable=True)  # FRASCO, REVISAO ou IHQ_EXTERNA.
+    etapa_inicial = Column(String, nullable=True)  # MICROSCOPIA na revisão, IHQ na IHQ externa.
+    etapas_realizadas_fora = Column(JSON, nullable=True)  # Lista: MACROSCOPIA, PROCESSAMENTO.
+    referencia_externa = Column(String, nullable=True)  # Exame de origem na outra instituição.
+    numero_cmce = Column(String, nullable=True)  # Agendamento na regulação (CMCE).
     recebido_por = Column(String, nullable=False)
     recebido_em = Column(DateTime, nullable=False)
     created_at = Column(DateTime, default=_agora_utc, nullable=False)
     deleted_at = Column(DateTime, nullable=True)
+
+
+class Congelacao(Base):
+    """
+    Congelação de um exame CO, no lugar da aba "Congela" da planilha (RF024, UC014).
+
+    Nome, registro, sexo, material e data vêm do AGHU e não são gravados aqui. O laudo é copiado
+    para o AGHU pelo usuário; o sistema só guarda a marcação de que foi registrado lá.
+    """
+
+    __tablename__ = "congelacoes"
+    __table_args__ = (
+        UniqueConstraint("exame_id", name="uq_congelacao_exame"),
+        CheckConstraint("qtde_laminas IS NULL OR qtde_laminas >= 1", name="ck_congelacao_qtde_laminas"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    exame_id = Column(Integer, ForeignKey("exames.id"), nullable=False)
+    residente_id = Column(String, nullable=True)  # Login do residente.
+    patologista_id = Column(String, nullable=True)  # Login do patologista responsável.
+    qtde_laminas = Column(Integer, nullable=True)
+    laudo_texto = Column(Text, nullable=True)
+    laudo_copiado_aghu = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    laudo_copiado_por = Column(String, nullable=True)
+    laudo_copiado_em = Column(DateTime, nullable=True)
+    concluido_em = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_agora_utc, nullable=False)
 
 
 class Amostra(Base):

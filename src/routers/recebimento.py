@@ -58,6 +58,11 @@ class ExameAReceber(BaseModel):
     procedimento_id: Optional[StrictInt] = None
     referencia_hp: Optional[str] = Field(default=None, max_length=30)
     descricoes: List[DescricaoInformada] = Field(default_factory=list)
+    # Só para a origem Paciente Externo (RF006, RF022); o controller recusa nas demais.
+    caminho_externo: Optional[Literal["FRASCO", "REVISAO", "IHQ_EXTERNA"]] = None
+    etapas_realizadas_fora: List[Literal["MACROSCOPIA", "PROCESSAMENTO"]] = Field(default_factory=list)
+    referencia_externa: Optional[str] = Field(default=None, max_length=200)
+    numero_cmce: Optional[str] = Field(default=None, max_length=30)
 
 
 class RecebimentoEntrada(BaseModel):

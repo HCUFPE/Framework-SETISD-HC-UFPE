@@ -79,9 +79,9 @@
         class="px-4 py-3 rounded-md border border-blue-200 bg-blue-50 text-sm text-blue-900"
         data-testid="aviso-varios-exames"
       >
-        Cada exame da solicitação recebe o seu número. A IHQ recebida junto com o HP (ou a CG/CCV) usa o
-        material dele e fica vinculada automaticamente. Com CO e HP, a CO pode ser recebida agora e o HP
-        quando a sobra voltar da congelação.
+        Cada exame da solicitação recebe o seu número. A IHQ da mesma solicitação de um HP fica vinculada a
+        ele automaticamente, mesmo que os dois sejam recebidos em momentos diferentes. Com CO e HP, a CO
+        pode ser recebida agora e o HP quando a sobra voltar da congelação.
       </div>
 
       <div
@@ -246,13 +246,16 @@ const tiposPendentes = computed(() =>
 
 const resumoDaSelecao = computed(() => {
   const marcadas = store.marcadas;
-  if (marcadas.length > 1) return `${marcadas.length} exames: ${marcadas.map((item) => item.tipo).join(' + ')}`;
+  if (marcadas.length > 1) {
+    const destinos = marcadas.map((item) => `${item.tipo} → ${store.proximoSetor(item)}`).join(' · ');
+    return `${marcadas.length} exames: ${marcadas.map((item) => item.tipo).join(' + ')} · próximo setor: ${destinos}`;
+  }
   const exame = store.exameDoTipo(marcadas[0].tipo);
   const amostras = exame?.amostras.length ?? 0;
   const checklist = store.semFrascoProprio(marcadas[0].tipo)
     ? 'sem checklist'
     : `checklist ${store.itensConferidos(marcadas[0])} de 3`;
-  return `${marcadas[0].tipo}: ${amostras} amostra${amostras === 1 ? '' : 's'} · ${checklist}`;
+  return `${marcadas[0].tipo}: ${amostras} amostra${amostras === 1 ? '' : 's'} · ${checklist} · próximo setor: ${store.proximoSetor(marcadas[0])}`;
 });
 
 // Cada solicitação aberta começa com o texto clínico recolhido.

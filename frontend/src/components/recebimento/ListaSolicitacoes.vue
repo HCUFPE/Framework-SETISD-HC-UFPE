@@ -128,8 +128,8 @@
               {{ linha.amostras_recebiveis }} de {{ linha.total_amostras }}
             </td>
             <td class="px-3 py-3 whitespace-nowrap">
-              <span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold" :class="SITUACOES[linha.situacao].classe">
-                {{ SITUACOES[linha.situacao].rotulo }}
+              <span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold" :class="SITUACOES_NA_LISTA[linha.situacao].classe">
+                {{ SITUACOES_NA_LISTA[linha.situacao].rotulo }}
               </span>
               <p v-if="linha.numeros_internos.length" class="mt-1 text-xs font-medium text-gray-600">
                 {{ linha.numeros_internos.join(', ') }}
@@ -200,7 +200,7 @@ import { useToast } from 'vue-toastification';
 import Card from '../Card.vue';
 import {
   mensagemDeErro,
-  SITUACOES,
+  SITUACOES_NA_LISTA,
   useRecebimentoStore,
   type ColunaDaLista,
 } from '../../stores/recebimento';
