@@ -16,9 +16,10 @@ export function rotaDoCaso(
 
 const ROTAS_INICIAIS_POR_PERMISSAO: ReadonlyArray<readonly [permissao: string, rota: string]> = [
   ['recepcao:receber', '/recepcao'],
+  ['seguranca:gerenciar', '/casos'],
+  ['microscopia:consultar', '/microscopia'],
   ['macroscopia:registrar', '/macroscopia'],
   ['processamento:registrar', '/processamento'],
-  ['microscopia:consultar', '/microscopia'],
   ['casos:consultar', '/casos'],
 ];
 

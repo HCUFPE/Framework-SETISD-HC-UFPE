@@ -137,6 +137,7 @@ import {
   EyeIcon,
   RectangleStackIcon,
   DocumentDuplicateIcon,
+  Cog6ToothIcon,
 } from '@heroicons/vue/24/outline';
 import { PanelRight } from 'lucide-vue-next';
 import ProfileDropdown from '../components/ProfileDropdown.vue';
@@ -181,6 +182,7 @@ const itens = computed<ItemMenu[]>(() => [
   { chave: 'microscopia', rotulo: 'Fila da Microscopia', para: '/microscopia', icone: EyeIcon, requerLogin: true, permissao: 'microscopia:consultar' },
   { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
   { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
+  { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'seguranca:gerenciar' },
 ]);
 
 /** Itens permitidos para a sessão atual. */

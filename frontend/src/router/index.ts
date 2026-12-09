@@ -46,27 +46,31 @@ const routes = [
     component: Login,
     meta: { layout: 'LoginLayout' },
   },
-  {
-    path: '/componentes',
-    name: 'Componentes',
-    component: Exemplos,
-  },
-  {
-    path: '/novidades-componentes',
-    name: 'Novidades dos Componentes',
-    component: NovidadesComponentes,
-  },
-  {
-    path: '/exemplo',
-    name: 'Exemplo',
-    component: Pacientes,
-    meta: { requiresAuth: true, requiresPermission: 'casos:consultar' },
-  },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/componentes',
+          name: 'Componentes',
+          component: Exemplos,
+        },
+        {
+          path: '/novidades-componentes',
+          name: 'Novidades dos Componentes',
+          component: NovidadesComponentes,
+        },
+        {
+          path: '/exemplo',
+          name: 'Exemplo',
+          component: Pacientes,
+          meta: { requiresAuth: true, requiresPermission: 'casos:consultar' },
+        },
+      ]
+    : []),
   {
     path: '/configuracoes',
     name: 'Configuracoes',
     component: Configuracoes,
-    meta: { requiresAuth: true, requiresPermission: 'seguranca:gerenciar' },
+    meta: { requiresAuth: true, requiresPermission: 'seguranca:gerenciar', menu: 'configuracoes' },
   },
   {
     path: '/recepcao',

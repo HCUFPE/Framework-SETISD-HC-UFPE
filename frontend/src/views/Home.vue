@@ -14,11 +14,8 @@
         </div>
 
         <div class="flex justify-end pt-2">
-          <Button v-if="authStore.isAuthenticated" variant="secondary" @click="sair">
+          <Button variant="secondary" @click="sair">
             Sair
-          </Button>
-          <Button v-else variant="primary" @click="irParaLogin">
-            Ir para o login
           </Button>
         </div>
       </div>
@@ -39,9 +36,5 @@ const authStore = useAuthStore();
 const sair = async () => {
   await authStore.logout();
   await router.push('/login');
-};
-
-const irParaLogin = () => {
-  router.push('/login');
 };
 </script>
