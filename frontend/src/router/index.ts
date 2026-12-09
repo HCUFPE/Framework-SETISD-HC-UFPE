@@ -7,6 +7,7 @@ import Configuracoes from '../views/Configuracoes.vue';
 import Exemplos from '../views/Exemplos.vue';
 import Pacientes from '../views/Pacientes.vue';
 import RecebimentoAmostras from '../views/RecebimentoAmostras.vue';
+import RecebimentoConcluido from '../views/RecebimentoConcluido.vue';
 import EmConstrucao from '../views/EmConstrucao.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
@@ -36,6 +37,12 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'Recebimento de Amostras',
     component: RecebimentoAmostras,
     meta: { requiresAuth: true, titulo: 'Recebimento de Amostras' },
+  },
+  {
+    path: '/recebimento/concluido',
+    name: 'Recebimento concluído',
+    component: RecebimentoConcluido,
+    meta: { requiresAuth: true, titulo: 'Recebimento concluído' },
   },
   {
     path: '/configuracoes',
