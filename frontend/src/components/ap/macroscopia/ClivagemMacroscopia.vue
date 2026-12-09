@@ -1,14 +1,19 @@
 <template>
   <Card>
     <div class="flex flex-wrap items-center gap-3">
-      <h3 class="text-lg font-bold text-gray-800">Clivagem em cassetes *</h3>
-      <span class="text-sm text-gray-500" aria-live="polite">{{ cassetes.length ? totaisClivagem(cassetes) : 'Nenhum cassete registrado' }}</span>
-      <Button v-if="editavel" size="sm" variant="secondary" class="ml-auto" :loading="ocupado === 'atalho'" @click="umPorAmostra">
+      <!-- Totais na linha de base do título, à direita dele (mesmo padrão da bancada do Processamento). -->
+      <div class="flex flex-wrap items-baseline gap-x-3">
+        <h3 class="text-lg font-bold text-gray-800">Clivagem em cassetes *</h3>
+        <span class="text-sm text-gray-500" aria-live="polite">{{ cassetes.length ? totaisDaBancada : 'Nenhum cassete registrado' }}</span>
+      </div>
+      <!-- -my-0.5: o botão (32 px) não aumenta a linha do título (28 px), e a orientação fica à mesma distância dos outros cartões. -->
+      <Button v-if="editavel" size="sm" variant="secondary" class="-my-0.5 ml-auto" :loading="ocupado === 'atalho'" @click="umPorAmostra">
         Um cassete por amostra
       </Button>
     </div>
     <p class="text-sm text-gray-500">
-      As letras seguem o caso inteiro (a amostra 2 continua de onde a 1 parou). Para subdividir, renomeie para B1 e acrescente B2, B3…
+      As letras dos cassetes seguem a sequência do caso inteiro, entre todas as amostras. Para subdividir um cassete, renomeie-o
+      acrescentando um número à letra e registre os demais cassetes da subdivisão com a mesma letra.
     </p>
 
     <section v-for="(amostra, indice) in amostras" :key="amostra.codigoAmostra" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
@@ -60,7 +65,7 @@ import Button from '../../Button.vue';
 import Card from '../../Card.vue';
 import SelectBusca from '../../SelectBusca.vue';
 import CasseteLinha from './CasseteLinha.vue';
-import { rotuloAmostra, totaisClivagem } from '../../../helpers/laudoMacroscopia';
+import { rotuloAmostra } from '../../../helpers/laudoMacroscopia';
 import { mensagemDeErro } from '../../../services/ap';
 import { useMacroscopiaStore } from '../../../stores/macroscopia';
 import type { AmostraMacroscopia, CasseteMacroscopia, ColoracaoEspecial, JustificativaSemCassete } from '../../../types/ap';
@@ -84,6 +89,14 @@ const store = useMacroscopiaStore();
 const toast = useToast();
 /** Ação em andamento: código da amostra, do cassete ou `atalho`. */
 const ocupado = ref<string | null>(null);
+
+/** Totais na bancada: `2 cassete(s) · 5 fragmento(s)`; com “Vários”, `5 fragmento(s) + vários` (nunca inventa número). */
+const totaisDaBancada = computed(() => {
+  const contados = props.cassetes.filter((c) => !c.fragmentosVarios).reduce((soma, c) => soma + (c.quantidadeFragmentos ?? 0), 0);
+  const varios = props.cassetes.some((c) => c.fragmentosVarios);
+  const fragmentos = varios ? (contados ? `${contados} fragmento(s) + vários` : 'vários fragmentos') : `${contados} fragmento(s)`;
+  return `${props.cassetes.length} cassete(s) · ${fragmentos}`;
+});
 
 const opcoesJustificativa = computed(() => [
   { valor: '', rotulo: 'Sem justificativa' },

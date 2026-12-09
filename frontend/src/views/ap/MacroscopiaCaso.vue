@@ -45,7 +45,7 @@
         </div>
         <pre class="mt-3 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
         <p class="mt-2 text-xs text-gray-500">
-          O laudo fica registrado e versionado no sistema; não é preciso transcrevê-lo no AGHU. Copiar e imprimir ficam disponíveis para outros usos.
+          O laudo fica registrado e versionado no sistema; não é preciso transcrevê-lo no AGHU.
         </p>
         <HistoricoLaudoMacroscopico v-if="bancada.laudos.length > 1" class="mt-4" :versoes="bancada.laudos" />
         <CorrecaoLaudoModal v-if="laudoVigente" :show="corrigindo" :numero-interno="bancada.caso.numeroInterno" :vigente="laudoVigente"
@@ -99,7 +99,7 @@
 
         <Card>
           <h3 class="text-lg font-bold text-gray-800">Descrição macroscópica por amostra *</h3>
-          <p class="text-sm text-gray-500">Confira o número e a descrição do AGHU de cada amostra antes de descrever.</p>
+          <p class="text-sm text-gray-500">Confira o número e a descrição do AGHU de cada amostra antes de descrevê-la.</p>
           <div v-for="(amostra, indice) in bancada.amostras" :key="amostra.codigoAmostra" class="mt-4 grid gap-3 md:grid-cols-[14rem_1fr]">
             <div class="rounded-md border border-gray-200 bg-gray-50 p-3">
               <p class="text-lg font-bold text-gray-800">Amostra {{ amostra.numeroAmostra }}</p>
@@ -145,11 +145,11 @@
         <Card>
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-lg font-bold text-gray-800">Texto do laudo</h3>
-            <span class="text-sm text-gray-500">Gerado a partir das descrições; ajuste antes de concluir, se necessário.</span>
             <Button v-if="textoEditado" size="sm" variant="secondary" class="ml-auto" @click="textoEditado = false">
               Restaurar texto gerado
             </Button>
           </div>
+          <p class="text-sm text-gray-500">Gerado a partir das descrições; ajuste-o antes de concluir, se necessário.</p>
           <label for="macro-laudo" class="sr-only">Texto do laudo</label>
           <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 text-sm"
                     @input="editarLaudo(($event.target as HTMLTextAreaElement).value)" />

@@ -37,9 +37,12 @@
 
       <Card>
         <div class="flex flex-wrap items-center gap-3">
-          <h3 class="text-lg font-bold text-gray-800">Lâminas por cassete *</h3>
-          <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
-          <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary" class="ml-auto"
+          <!-- Totais na linha de base do título, à direita dele. -->
+          <div class="flex flex-wrap items-baseline gap-x-3">
+            <h3 class="text-lg font-bold text-gray-800">Lâminas por cassete *</h3>
+            <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
+          </div>
+          <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary" class="-my-0.5 ml-auto"
                   :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
             Gerar lâminas sugeridas
           </Button>
@@ -148,7 +151,7 @@ const rota = computed(() => {
 const totais = computed(() => {
   const laminas = bancada.value?.laminas.length ?? 0;
   const cassetes = bancada.value?.cassetes.length ?? 0;
-  return `${laminas} lâmina${laminas !== 1 ? 's' : ''} · ${cassetes} cassete${cassetes !== 1 ? 's' : ''}`;
+  return `${laminas} lâmina(s) · ${cassetes} cassete(s)`;
 });
 
 const nomeColoracao = (codigo: string): string => nomes.value[codigo] ?? codigo;

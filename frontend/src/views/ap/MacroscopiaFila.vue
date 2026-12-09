@@ -3,7 +3,7 @@
     v-model:situacao="store.situacao"
     prefixo="macro"
     no-setor="a Macroscopia"
-    descricao="Casos encaminhados pela Recepção para a bancada de Macroscopia. Urgentes no topo; em seguida, as solicitações mais antigas."
+    descricao="Casos encaminhados pela Recepção para a bancada de Macroscopia."
     placeholder="Etiqueta AGHU, nº interno (ex.: HP-0001/26) ou código do item"
     rota-bancada="/macroscopia"
     :itens="store.fila"

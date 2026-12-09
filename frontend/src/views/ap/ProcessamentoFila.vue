@@ -3,7 +3,7 @@
     v-model:situacao="store.situacao"
     prefixo="proc"
     no-setor="o Processamento"
-    descricao="Casos com a macroscopia concluída, aguardando a geração das lâminas. Urgentes no topo; em seguida, as solicitações mais antigas."
+    descricao="Casos com a macroscopia concluída, aguardando a geração das lâminas."
     placeholder="Etiqueta AGHU, nº interno (ex.: HP-0001/26) ou código do cassete"
     rota-bancada="/processamento"
     :itens="store.fila"
