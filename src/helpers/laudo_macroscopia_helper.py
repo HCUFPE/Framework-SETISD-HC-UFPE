@@ -63,3 +63,32 @@ def registro_etapa(registro: dict[str, Any], texto_laudo: str | None = None) -> 
         "registradoEm": registro.get("registradoEm"),
         "registroMacroscopiaId": registro["id"],
     }
+
+
+_ROTAS_LEGADAS = {rotulo.lower(): codigo for codigo, rotulo in ROTULOS_ROTA.items()}
+
+
+def registro_legado(numero_interno: str, registro: dict[str, Any], amostras: list[dict[str, Any]]) -> dict[str, Any]:
+    """Registro concluído a partir do `RegistroEtapa` de macroscopia da carga de demonstração.
+
+    Os casos da demonstração anteriores ao M4 guardam a macro só no payload do caso; sem o
+    registro, a revisão da peça e a bancada do Processamento não reconhecem a macro concluída.
+    O texto original vai para a primeira amostra e para o laudo, com o número interno no topo,
+    sem reescrever o conteúdo. `amostras` traz código, número e descrição AGHU de cada amostra.
+    """
+    campos = {item.get("rotulo"): str(item.get("valor") or "").strip() for item in registro.get("campos") or []}
+    texto = (registro.get("texto") or "").strip()
+    sobra = campos.get("Sobra em fixador", "").lower()
+    return {
+        "situacao": "CONCLUIDO",
+        "tipoMaterial": campos.get("Tipo de material") or None,
+        "descricoesAmostras": [
+            {**amostra, "texto": texto if indice == 0 else "", "justificativaSemCassete": None, "mascaraTextoId": None}
+            for indice, amostra in enumerate(amostras)
+        ],
+        "descricaoMacroscopica": f"{numero_interno}\n\n{texto}" if texto else numero_interno,
+        "sobraEmFixador": True if sobra == "sim" else False if sobra in ("não", "nao") else None,
+        "rotaProcessamento": _ROTAS_LEGADAS.get(campos.get("Rota de processamento", "").lower()),
+        "responsavel": registro.get("responsavel") or {"login": "", "nome": "Não informado"},
+        "registradoEm": registro.get("registradoEm"),
+    }

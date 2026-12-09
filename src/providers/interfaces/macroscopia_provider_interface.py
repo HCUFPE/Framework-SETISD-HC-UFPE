@@ -64,3 +64,7 @@ class MacroscopiaProviderInterface(ABC):
     async def sincronizar_laudos_legados(self) -> int:
         """Bancos de desenvolvimento: cria a versão 1 dos registros concluídos sem laudo."""
 
+    @abstractmethod
+    async def sincronizar_macroscopias_legadas(self) -> int:
+        """Bancos de desenvolvimento: registro concluído para a macro da carga de demonstração."""
+

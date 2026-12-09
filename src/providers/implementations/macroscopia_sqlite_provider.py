@@ -8,7 +8,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...helpers.item_material_helper import PREFIXO_CASSETE, proximo_codigo
-from ...models.ap_reception import ApItemMaterial
+from ...helpers.laudo_macroscopia_helper import registro_legado
+from ...models.ap_caso_etapa import ApCasoEtapa
+from ...models.ap_reception import ApCaso, ApItemMaterial, ApSolicitacao
 from ...models.ap_registro_diagnostico import ApRegistroDiagnostico
 from ...models.ap_registro_macroscopia import ApRegistroMacroscopia
 from ..interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
@@ -252,3 +254,59 @@ class MacroscopiaSqliteProvider(MacroscopiaProviderInterface):
             criados += 1
         return criados
 
+    async def _amostras_legadas(self, caso: ApCaso) -> list[dict[str, Any]]:
+        """Amostras-raiz do caso com número e descrição AGHU, como na bancada.
+
+        Sem retrato de cassetes: os blocos legados não têm fragmentos registrados, e o resumo da
+        clivagem informaria uma contagem que não existe; o texto legado já cita os cassetes.
+        """
+        solicitacao = await self.session.get(ApSolicitacao, caso.solicitacao_id) if caso.solicitacao_id else None
+        amostras_aghu = (json.loads(solicitacao.payload).get("amostras") or []) if solicitacao else []
+        itens = (await self.session.execute(
+            select(ApItemMaterial).where(ApItemMaterial.caso_numero == caso.numero_interno).order_by(ApItemMaterial.codigo)
+        )).scalars().all()
+        raizes = [(item, json.loads(item.payload)) for item in itens]
+        raizes = [(item, dados) for item, dados in raizes if dados.get("tipoItem", "AMOSTRA") == "AMOSTRA"]
+        amostras = []
+        for indice, (item, dados) in enumerate(raizes):
+            posicional = amostras_aghu[indice] if indice < len(amostras_aghu) else {}
+            numero = str(dados.get("numeroAmostraAghu") or posicional.get("numeroAmostra") or indice + 1)
+            aghu = next((a for a in amostras_aghu if str(a.get("numeroAmostra")) == numero), posicional)
+            amostras.append({
+                "codigoAmostra": item.codigo,
+                "numeroAmostra": numero,
+                "descricaoMaterial": aghu.get("descricaoMaterial") or "",
+            })
+        return amostras
+
+    async def sincronizar_macroscopias_legadas(self) -> int:
+        """Bancos de desenvolvimento: converte a macro da carga de demonstração em registro concluído.
+
+        Só casos HP com ocorrência de Macroscopia concluída e sem nenhum registro próprio. A
+        entrada `MACROSCOPIA` sai do payload do caso, porque o detalhe passa a exibi-la a partir
+        do registro (evita a mesma descrição duas vezes). Idempotente.
+        """
+        com_registro = select(ApRegistroMacroscopia.caso_numero)
+        casos = (await self.session.execute(
+            select(ApCaso).where(ApCaso.tipo_exame == "HP", ApCaso.numero_interno.not_in(com_registro))
+        )).scalars().all()
+        criados = 0
+        for caso in casos:
+            payload = json.loads(caso.payload)
+            legado = next((item for item in payload.get("registros") or [] if item.get("etapa") == "MACROSCOPIA"), None)
+            ocorrencia = (await self.session.execute(
+                select(ApCasoEtapa)
+                .where(ApCasoEtapa.caso_numero == caso.numero_interno, ApCasoEtapa.etapa == "MACROSCOPIA", ApCasoEtapa.status == "CONCLUIDA")
+                .order_by(ApCasoEtapa.sequencia.desc())
+            )).scalars().first()
+            if legado is None or ocorrencia is None:
+                continue
+            dados = registro_legado(caso.numero_interno, legado, await self._amostras_legadas(caso))
+            dados["atualizadoEm"] = dados["registradoEm"] or ocorrencia.concluida_em or ocorrencia.criado_em
+            dados["registradoEm"] = dados["registradoEm"] or dados["atualizadoEm"]
+            await self.criar(caso.numero_interno, ocorrencia.id, dados)
+            payload["registros"] = [item for item in payload["registros"] if item is not legado]
+            caso.payload = json.dumps(payload, ensure_ascii=False)
+            criados += 1
+        await self.session.flush()
+        return criados

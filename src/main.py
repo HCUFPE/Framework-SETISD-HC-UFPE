@@ -61,6 +61,9 @@ async def lifespan(app: FastAPI):
         async with app.state.app_db.async_session_maker() as session:
             if await CasoEtapaSqliteProvider(session).sincronizar_casos_legados():
                 await session.commit()
+            # A macro legada vira registro antes dos laudos, que então ganham a versão 1.
+            if await MacroscopiaSqliteProvider(session).sincronizar_macroscopias_legadas():
+                await session.commit()
             if await MacroscopiaSqliteProvider(session).sincronizar_laudos_legados():
                 await session.commit()
 
