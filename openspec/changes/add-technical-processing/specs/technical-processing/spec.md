@@ -33,6 +33,16 @@ O sistema SHALL sugerir, para cada cassete do caso ainda sem lâmina, uma lâmin
 - **WHEN** o técnico gera as lâminas sugeridas de novo
 - **THEN** nenhuma lâmina é criada
 
+#### Scenario: Gravação simultânea de lâmina
+
+- **WHEN** duas gravações simultâneas calculam o mesmo código de lâmina
+- **THEN** a segunda é refeita com o código seguinte, sem erro para o técnico
+
+#### Scenario: Caso com lâminas legadas
+
+- **WHEN** alguém abre a bancada de um caso cujas lâminas foram gravadas antes do padrão `-L<n>`
+- **THEN** a bancada exibe as lâminas, em modo de leitura, sem erro
+
 ### Requirement: Conclusão com encaminhamento à Microscopia
 
 A conclusão SHALL exigir ao menos uma lâmina por cassete, fechar a ocorrência de Processamento, abrir a ocorrência pendente de Microscopia, atualizar o caso para `EM_MICROSCOPIA`, gravar o registro da etapa e registrar o evento e a auditoria na mesma transação. Depois da conclusão, as lâminas SHALL ficar imutáveis.

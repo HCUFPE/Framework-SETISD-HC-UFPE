@@ -10,6 +10,8 @@
 - [x] 2.2 Criar “Copiar texto” e “Imprimir/PDF” sobre o registro concluído. Verificar o número interno no topo, todas as amostras no texto e o nome do responsável no PDF.
 - [x] 2.3 Adaptar o registro concluído para `RegistroEtapa` no detalhe do caso. Verificar a aba Macroscopia em casos reais e em fixtures. (Conferido no navegador em 07/12, junto com a bancada, a validação, o rascunho, a conclusão e a impressão.)
 
+- [x] 2.4 Converter a macro da carga de demonstração em registro concluído no startup de desenvolvimento (09/12). Verificar o registro de `HP-0005/26` (rota, sobra, laudo versão 1), a aba Macroscopia sem duplicata e que um caso ainda na Macroscopia (`HP-0009/26`) não recebe registro.
+
 ## 3. Verificação
 
 - [x] 3.1 `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).

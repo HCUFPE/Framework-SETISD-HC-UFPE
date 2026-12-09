@@ -4,3 +4,4 @@
 - [x] 1.4 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
 - [x] 1.5 Conferir no navegador (07/12): devolução pela bancada, regularização pela Recepção e selo “Regularizado após devolução” na fila.
 - [x] 1.6 Descartar os cassetes da ocorrência na devolução à Recepção (decisão de 08/12: a amostra que volta é nova). Verificar a remoção lógica com auditoria, a árvore sem os cassetes e a nova macroscopia começando sem rascunho e na letra A.
+- [x] 1.7 Aceitar a revisão da peça nos casos HP da carga de demonstração já encaminhados (09/12), que antes recebiam 409 por não terem registro de macro (decisão 11 de `add-macroscopy-record`). Verificar com `HP-0005/26` na carga demo.

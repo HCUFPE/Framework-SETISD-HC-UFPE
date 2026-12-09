@@ -28,7 +28,8 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
 - **API:** `GET /api/ap/macroscopia/fila?situacao=TODAS|PENDENTE|EM_ANDAMENTO` e `POST /api/ap/macroscopia/chegadas` (`{codigo}`).
 - **Conteúdo:**
   - urgentes no topo; em seguida, as solicitações mais antigas;
-  - colunas: caso, paciente, procedimento e material, solicitação, situação (aguardando chegada ou em andamento, com quem assumiu) e ação (Assumir ou Abrir).
+  - colunas: caso (com o código AGHU e a data da solicitação), paciente, procedimento e material, situação na etapa (aguardando chegada ou em andamento, tempo na etapa e quem assumiu) e ação (Assumir ou Abrir);
+  - filtros: situação, busca (número interno, AGHU, prontuário ou nome) e “Somente urgentes”; a busca e a urgência filtram a fila já carregada, sem mudar a ordem, e o total mostra “N de M casos”.
 - **Leitura:** o campo único aceita a etiqueta AGHU, o número interno ou o código de um item de material (amostra `-F`, cassete `-C`, lâmina `-L`) e assume o caso na bancada.
 - **Selos de retorno:** “Revisão da peça” (retorno técnico, pedido pela Microscopia) e “Regularizado após devolução” (retorno por erro). O motivo aparece na dica do selo.
 - A fila genérica é o componente `FilaSetor.vue`, também usado pelo Processamento.

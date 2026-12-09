@@ -14,6 +14,16 @@ O sistema SHALL registrar cada cassete da clivagem como item de material do tipo
 - **WHEN** o profissional renomeia o cassete `B` para `B1` e acrescenta `B2` e `B3`
 - **THEN** a árvore mostra `B1`, `B2` e `B3` sob a mesma amostra
 
+#### Scenario: Código depois de remoção
+
+- **WHEN** o caso tem os cassetes `C1` e `C3`, e o `C2` foi removido
+- **THEN** o próximo cassete recebe o código `<número>-C4`
+
+#### Scenario: Gravação simultânea
+
+- **WHEN** duas criações simultâneas calculam o mesmo código
+- **THEN** a segunda é refeita com o código seguinte e o profissional não vê erro
+
 #### Scenario: Rótulo repetido ou de outra amostra
 
 - **WHEN** o profissional usa um rótulo que já existe no caso, ou uma letra que já pertence a outra amostra

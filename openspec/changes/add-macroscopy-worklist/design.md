@@ -36,6 +36,8 @@ Ver `proposal.md`. O `ApCaso` guarda o estado operacional em `payload` JSON (`et
 10. **Bancos de desenvolvimento.** Em `development` e `test`, as tabelas vêm de `create_all`; a inicialização chama `sincronizar_casos_legados()` para criar ocorrências de casos gravados antes da tabela. Em produção, o backfill é o da migração. As três entradas usam a mesma função da decisão 7.
 11. **Regularização de caso devolvido.** Fora deste change. A reabertura na Recepção continua como está, e a nova ocorrência de Macroscopia vem com `add-macroscopy-return-flow` (M6). Até lá, um caso antigo que estava devolvido e foi regularizado não volta à fila.
 
+11. **Busca e “Somente urgentes” na própria tela** (09/12, recurso comum com PT-0003). A fila do setor é pequena e já vem inteira do servidor; filtrar no navegador evita novos parâmetros em `/fila` e preserva a ordem do servidor. A data da solicitação aparece sob o caso, e o tempo na etapa, sob a situação: a coluna “Solicitação” saiu, e a tabela cabe em 1024 px com o menu lateral aberto. O componente é `FilaSetor.vue`, comum às duas bancadas.
+
 ## Risks / Trade-offs
 
 - **Dados de entrada da fila dependem da Recepção.** A fila não corrige classificações da Recepção.
@@ -43,6 +45,7 @@ Ver `proposal.md`. O `ApCaso` guarda o estado operacional em `payload` JSON (`et
   - **HP derivado de Congelação:** continua entrando na Macroscopia (ver Non-Goals).
 - **Helper compartilhado em módulo da Dupla A.** Extrair a leitura da etiqueta mexe em `reception_controller.py`. Os testes da Recepção (`771982001`, `0771982001`, `7712390005`) precisam continuar passando.
 - **Casos cancelados.** O HP recebido só é cancelado pelo caso inteiro (`/api/ap/casos/cancelamento`, status `CANCELADO`). A fila exclui `CANCELADO` e não lê o status do AGHU.
+- **Filtro no navegador.** Se a fila crescer a ponto de exigir paginação no servidor, busca e urgência passam a ser parâmetros de `GET /fila`; a interface não muda.
 - **Domínio de status compartilhado.** O status `DISPENSADA` existe no domínio de `caso_etapa`, mas o `04-modelo-dados.md` não define o seu significado. A revisão do Matheus sugere não usá-lo para interrupções. A definição fica para o change de retornos (`add-macroscopy-return-flow`), combinada com as Duplas A e C.
 
 ## Migration Plan

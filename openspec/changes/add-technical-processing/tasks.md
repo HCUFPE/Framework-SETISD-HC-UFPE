@@ -5,3 +5,4 @@
 - [x] 1.5 Implementar a conclusão com encaminhamento à Microscopia. Verificar o 422 para cassete sem lâmina, o estado `EM_MICROSCOPIA`, o 409 depois da conclusão e o *rollback*.
 - [x] 1.6 Criar as telas, a rota e o menu, e mostrar as lâminas na árvore do detalhe. Conferido no navegador em 07/12: HP-0009/26 da Macroscopia até a fila da Microscopia.
 - [x] 1.7 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
+- [x] 1.8 Usar o código comum de item (maior sufixo, colisão refeita) na lâmina avulsa e nas sugeridas, e tolerar lâminas legadas na ordenação (09/12). Verificar com teste de colisão (refeita com `L2`) e com a bancada de `HP-0005/26` na carga demo, que antes respondia 500.

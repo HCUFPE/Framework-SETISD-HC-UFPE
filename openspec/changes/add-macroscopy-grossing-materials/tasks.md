@@ -15,6 +15,10 @@
 - [x] 2.1 Criar o catálogo provisório de colorações e o campo por cassete. Verificar que a H&E não aparece como opção e que valores fora do catálogo recebem 422.
 - [x] 2.2 Exibir as colorações na árvore e no texto do laudo. Verificar com um cassete sem coloração especial e outro com coloração.
 
-## 3. Verificação
+## 3. Códigos e concorrência (09/12)
 
-- [x] 3.1 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).
+- [x] 3.1 Gerar o código do cassete pelo maior sufixo em uso (`item_material_helper`, comum com as lâminas) e refazer a gravação em caso de colisão (até 5 vezes, depois 409), em “criar cassete” e “um cassete por amostra”. Verificar com teste que simula a colisão (refeita com `C2`), com o 409 após colisões persistentes e com códigos legados ignorados.
+
+## 4. Verificação
+
+- [x] 4.1 Executar `uv run pytest`, `npx vue-tsc --noEmit`, `npm run build` e `python audit_framework.py .` (100%).

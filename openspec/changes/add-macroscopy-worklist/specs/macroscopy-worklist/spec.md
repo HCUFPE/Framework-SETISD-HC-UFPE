@@ -19,6 +19,25 @@ O sistema SHALL disponibilizar aos perfis com `macroscopia:registrar` a lista do
 - **WHEN** um usuário sem `macroscopia:registrar` chama a fila diretamente
 - **THEN** o servidor responde 403
 
+### Requirement: Busca e filtro de urgentes na fila
+
+A fila SHALL oferecer busca por número interno, código da solicitação AGHU, prontuário ou nome do paciente e o filtro “Somente urgentes”, combináveis com o filtro por situação, sem alterar a ordem (urgentes no topo). O recurso SHALL ser o mesmo nas filas da Macroscopia e do Processamento (PT-0003). Com filtro ativo, o total SHALL indicar quantos casos da fila estão sendo exibidos.
+
+#### Scenario: Somente urgentes
+
+- **WHEN** o profissional ativa “Somente urgentes” numa fila com um caso urgente e um de rotina
+- **THEN** a fila mostra apenas o caso urgente e o total “1 de 2 casos”
+
+#### Scenario: Busca sem resultado
+
+- **WHEN** o profissional busca um termo que não corresponde a nenhum caso da fila
+- **THEN** a tabela informa que nenhum caso da fila atende à busca ou aos filtros
+
+#### Scenario: Tela de 1024 px
+
+- **WHEN** a fila é exibida numa tela de 1024 px de largura com o menu lateral aberto
+- **THEN** todas as colunas, inclusive “Ações”, ficam visíveis sem rolagem horizontal
+
 ### Requirement: Registro de chegada na bancada
 
 O sistema SHALL permitir assumir um caso pendente na Macroscopia por leitura do código interno, por leitura da etiqueta AGHU ou por seleção na fila. A operação SHALL registrar o responsável autenticado e a data/hora, mudar a ocorrência para `EM_ANDAMENTO` e o status do caso para `EM_MACROSCOPIA`, e registrar o evento `ETAPA_RECEBIDA` no histórico e na auditoria.
