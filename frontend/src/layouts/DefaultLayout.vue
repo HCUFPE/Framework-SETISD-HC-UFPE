@@ -49,52 +49,40 @@
           <div class="border-t border-white border-opacity-20"></div>
         </div>
 
-        <!-- Links de Navegação, agrupados em seções -->
-        <nav aria-label="Menu principal" class="space-y-5">
-          <div v-for="secao in secoesVisiveis" :key="secao.titulo">
-            <p
-              v-if="!isCollapsed"
-              class="px-4 mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400 select-none"
+        <!-- Links de Navegação (lista única, filtrada pelas permissões da sessão) -->
+        <nav aria-label="Menu principal" class="space-y-1">
+          <router-link
+            v-for="item in itensVisiveis"
+            :key="item.chave"
+            :to="item.para"
+            active-class=""
+            exact-active-class=""
+            :title="isCollapsed ? item.rotulo : ''"
+            :aria-current="itemAtivo(item) ? 'page' : undefined"
+            :class="[
+              isCollapsed ? 'justify-center px-2' : 'px-4',
+              itemAtivo(item) ? 'bg-paper-active-link text-white' : '',
+            ]"
+            class="focus-ring relative flex items-center gap-3 py-2.5 rounded transition duration-200 hover:bg-paper-active-link hover:text-white active:bg-black/30"
+            @click="aoClicarItem(item)"
+          >
+            <component :is="item.icone" class="h-6 w-6 shrink-0" aria-hidden="true" />
+            <span v-if="!isCollapsed" class="flex-1 min-w-0 leading-snug">{{ item.rotulo }}</span>
+            <span
+              v-if="item.contador && !isCollapsed"
+              class="rounded-full bg-paper-warning px-2 py-0.5 text-xs font-bold text-gray-900"
+              :aria-label="`${item.contador} solicitações aguardando recebimento`"
             >
-              {{ secao.titulo }}
-            </p>
-            <div v-else class="mx-3 mb-2 border-t border-white/20" aria-hidden="true"></div>
-
-            <div class="space-y-1">
-              <router-link
-                v-for="item in secao.itens"
-                :key="item.chave"
-                :to="item.para"
-                active-class=""
-                exact-active-class=""
-                :title="isCollapsed ? item.rotulo : ''"
-                :aria-current="itemAtivo(item) ? 'page' : undefined"
-                :class="[
-                  isCollapsed ? 'justify-center px-2' : 'px-4',
-                  itemAtivo(item) ? 'bg-paper-active-link text-white' : '',
-                ]"
-                class="focus-ring relative flex items-center gap-3 py-2.5 rounded transition duration-200 hover:bg-paper-active-link hover:text-white active:bg-black/30"
-                @click="aoClicarItem(item)"
-              >
-                <component :is="item.icone" class="h-6 w-6 shrink-0" aria-hidden="true" />
-                <span v-if="!isCollapsed" class="flex-1 min-w-0 leading-snug">{{ item.rotulo }}</span>
-                <span
-                  v-if="item.contador && !isCollapsed"
-                  class="rounded-full bg-paper-warning px-2 py-0.5 text-xs font-bold text-gray-900"
-                  :aria-label="`${item.contador} solicitações aguardando recebimento`"
-                >
-                  {{ item.contador }}
-                </span>
-                <span
-                  v-else-if="item.contador"
-                  class="absolute top-1 right-2 min-w-4 rounded-full bg-paper-warning px-1 text-[10px] font-bold leading-4 text-center text-gray-900"
-                  :aria-label="`${item.contador} solicitações aguardando recebimento`"
-                >
-                  {{ item.contador }}
-                </span>
-              </router-link>
-            </div>
-          </div>
+              {{ item.contador }}
+            </span>
+            <span
+              v-else-if="item.contador"
+              class="absolute top-1 right-2 min-w-4 rounded-full bg-paper-warning px-1 text-[10px] font-bold leading-4 text-center text-gray-900"
+              :aria-label="`${item.contador} solicitações aguardando recebimento`"
+            >
+              {{ item.contador }}
+            </span>
+          </router-link>
         </nav>
       </div>
 
@@ -140,17 +128,13 @@
 import { computed, ref, watch, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  HomeIcon,
-  CubeIcon,
-  DocumentTextIcon,
-  Cog6ToothIcon,
   Bars3Icon,
   ArrowRightOnRectangleIcon,
-  SparklesIcon,
   InboxArrowDownIcon,
   MagnifyingGlassIcon,
   ArrowUturnLeftIcon,
   BeakerIcon,
+  EyeIcon,
   RectangleStackIcon,
   DocumentDuplicateIcon,
 } from '@heroicons/vue/24/outline';
@@ -174,11 +158,6 @@ interface ItemMenu {
   contador?: number;
 }
 
-interface SecaoMenu {
-  titulo: string;
-  itens: ItemMenu[];
-}
-
 const sidebarOpen = ref(false);
 const isCollapsed = ref(false);
 
@@ -186,101 +165,30 @@ const route = useRoute();
 const authStore = useAuthStore();
 const recepcaoStore = useRecepcaoStore();
 
-const secoes = computed<SecaoMenu[]>(() => [
+const itens = computed<ItemMenu[]>(() => [
   {
-    titulo: 'Recepção',
-    itens: [
-      {
-        chave: 'recepcao',
-        rotulo: 'Recepção de amostras',
-        para: '/recepcao',
-        icone: InboxArrowDownIcon,
-        requerLogin: true,
-        permissao: 'recepcao:receber',
-        contador: recepcaoStore.contagemPendentes,
-      },
-      { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
-      {
-        chave: 'devolucoes',
-        rotulo: 'Devoluções',
-        para: '/rejeicoes-devolucoes',
-        icone: ArrowUturnLeftIcon,
-        requerLogin: true,
-        permissao: 'devolucoes:consultar',
-      },
-    ],
+    chave: 'recepcao',
+    rotulo: 'Recepção de amostras',
+    para: '/recepcao',
+    icone: InboxArrowDownIcon,
+    requerLogin: true,
+    permissao: 'recepcao:receber',
+    contador: recepcaoStore.contagemPendentes,
   },
-  {
-    titulo: 'Macroscopia',
-    itens: [
-      {
-        chave: 'macroscopia',
-        rotulo: 'Fila da Macroscopia',
-        para: '/macroscopia',
-        icone: BeakerIcon,
-        requerLogin: true,
-        permissao: 'macroscopia:registrar',
-      },
-      {
-        chave: 'mascaras',
-        rotulo: 'Máscaras de texto',
-        para: '/configuracoes/mascaras',
-        icone: DocumentDuplicateIcon,
-        requerLogin: true,
-        permissao: 'mascaras:gerenciar',
-      },
-    ],
-  },
-  {
-    titulo: 'Processamento',
-    itens: [
-      {
-        chave: 'processamento',
-        rotulo: 'Fila do Processamento',
-        para: '/processamento',
-        icone: RectangleStackIcon,
-        requerLogin: true,
-        permissao: 'processamento:registrar',
-      },
-    ],
-  },
-  {
-    titulo: 'Microscopia',
-    itens: [
-      {
-        chave: 'microscopia',
-        rotulo: 'Fila da Microscopia',
-        para: '/microscopia',
-        icone: BeakerIcon,
-        requerLogin: true,
-        permissao: 'microscopia:consultar',
-      },
-    ],
-  },
-  {
-    titulo: 'Outros',
-    itens: [
-      { chave: 'inicio', rotulo: 'Início', para: '/', icone: HomeIcon },
-      { chave: 'componentes', rotulo: 'Componentes', para: '/componentes', icone: CubeIcon },
-      // Vitrine das mudanças do change evolve-base-components.
-      { chave: 'novidades', rotulo: 'Novidades dos Componentes', para: '/novidades-componentes', icone: SparklesIcon },
-      { chave: 'exemplo', rotulo: 'Exemplo', para: '/exemplo', icone: DocumentTextIcon, requerLogin: true },
-      { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'usuarios:gerenciar' },
-    ],
-  },
+  { chave: 'devolucoes', rotulo: 'Devoluções', para: '/rejeicoes-devolucoes', icone: ArrowUturnLeftIcon, requerLogin: true, permissao: 'devolucoes:consultar' },
+  { chave: 'macroscopia', rotulo: 'Fila da Macroscopia', para: '/macroscopia', icone: BeakerIcon, requerLogin: true, permissao: 'macroscopia:registrar' },
+  { chave: 'processamento', rotulo: 'Fila do Processamento', para: '/processamento', icone: RectangleStackIcon, requerLogin: true, permissao: 'processamento:registrar' },
+  { chave: 'microscopia', rotulo: 'Fila da Microscopia', para: '/microscopia', icone: EyeIcon, requerLogin: true, permissao: 'microscopia:consultar' },
+  { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
+  { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
 ]);
 
-/** Seções com os itens permitidos para a sessão atual (seções vazias são omitidas). */
-const secoesVisiveis = computed(() =>
-  secoes.value
-    .map((secao) => ({
-      ...secao,
-      itens: secao.itens.filter((item) =>
-        (!item.requerLogin || authStore.isAuthenticated) &&
-        (!item.permissao || authStore.hasPermission(item.permissao)),
-      ),
-    }))
-    .filter((secao) => secao.itens.length > 0),
+/** Itens permitidos para a sessão atual. */
+const itensVisiveis = computed(() =>
+  itens.value.filter((item) =>
+    (!item.requerLogin || authStore.isAuthenticated) &&
+    (!item.permissao || authStore.hasPermission(item.permissao)),
+  ),
 );
 
 /** Item ativo: o da rota atual ou o indicado em `meta.menu` (subtelas). */
