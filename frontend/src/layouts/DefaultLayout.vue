@@ -126,7 +126,7 @@
         </div>
       </header>
       <main class="flex-1">
-        <div class="w-full max-w-[1180px] mx-auto px-4 py-5 md:px-7 md:py-6">
+        <div class="w-full max-w-[1920px] mx-auto px-4 py-5 md:px-7 md:py-6">
           <router-view />
         </div>
       </main>

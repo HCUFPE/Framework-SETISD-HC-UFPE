@@ -15,7 +15,19 @@
       <Button variant="primary" class="whitespace-nowrap" :loading="store.carregando" @click="buscar">Buscar</Button>
     </div>
 
-    <ListaSolicitacoes v-if="!store.solicitacao" @abrir="abrirDaLista" @sem-solicitacao="abrirModal" />
+    <template v-if="!store.solicitacao">
+      <div class="flex flex-wrap gap-3">
+        <button
+          type="button"
+          class="px-4 py-2 rounded border border-gray-300 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-100"
+          data-testid="material-sem-solicitacao"
+          @click="abrirModal"
+        >
+          Material sem solicitação
+        </button>
+      </div>
+      <ListaSolicitacoes @abrir="abrirDaLista" />
+    </template>
 
     <template v-else>
       <section class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="resumo-solicitacao">

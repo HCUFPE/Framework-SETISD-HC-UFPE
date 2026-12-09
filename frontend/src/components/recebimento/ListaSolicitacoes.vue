@@ -17,14 +17,6 @@
         >
           Limpar filtros e ordenação
         </button>
-        <button
-          type="button"
-          class="px-3 py-2 text-sm font-bold text-paper-danger bg-white border border-paper-danger rounded hover:bg-orange-50"
-          data-testid="material-sem-solicitacao"
-          @click="emit('semSolicitacao')"
-        >
-          Material sem solicitação
-        </button>
       </div>
     </div>
 
@@ -39,8 +31,22 @@
               :class="{ 'text-center': coluna.chave === 'amostras' }"
               :aria-sort="ariaSort(coluna.ordenavel)"
             >
+              <span v-if="coluna.chave === 'origem_clinica'" class="inline-flex flex-wrap items-center gap-x-1">
+                <button
+                  v-for="(sub, posicao) in (['origem', 'clinica'] as ColunaDaLista[])"
+                  :key="sub"
+                  type="button"
+                  class="inline-flex items-center gap-1 font-semibold tracking-wider uppercase hover:text-gray-800"
+                  :data-testid="`ordenar-${sub}`"
+                  @click="ordenarPor(sub)"
+                >
+                  <span v-if="posicao" aria-hidden="true">/</span>
+                  {{ ROTULOS[sub] }}
+                  <span :class="seta(sub).classe" aria-hidden="true">{{ seta(sub).simbolo }}</span>
+                </button>
+              </span>
               <button
-                v-if="coluna.ordenavel"
+                v-else-if="coluna.ordenavel"
                 type="button"
                 class="inline-flex items-center gap-1 font-semibold tracking-wider uppercase hover:text-gray-800"
                 :data-testid="`ordenar-${coluna.ordenavel}`"
@@ -54,8 +60,21 @@
           </tr>
           <tr class="border-b border-gray-200 bg-gray-50">
             <th v-for="coluna in COLUNAS" :key="coluna.chave" class="px-3 pb-2 font-normal normal-case">
+              <div v-if="coluna.chave === 'origem_clinica'" class="flex flex-col gap-1">
+                <input
+                  v-for="sub in (['origem', 'clinica'] as ColunaDaLista[])"
+                  :key="sub"
+                  v-model="store.filtrosDaLista[sub]"
+                  type="text"
+                  :aria-label="`Filtrar por ${ROTULOS[sub]}`"
+                  :placeholder="`Filtrar ${ROTULOS[sub]}`"
+                  :class="CAMPO_FILTRO"
+                  :data-testid="`filtro-${sub}`"
+                  @input="filtrarDepoisDeDigitar"
+                />
+              </div>
               <input
-                v-if="coluna.filtro === 'texto'"
+                v-else-if="coluna.filtro === 'texto'"
                 v-model="store.filtrosDaLista[coluna.chave as ColunaDaLista]"
                 type="text"
                 :aria-label="`Filtrar por ${coluna.rotulo}`"
@@ -96,7 +115,7 @@
             data-testid="linha-lista"
             @click="emit('abrir', linha.codigo)"
           >
-            <td class="px-3 py-3">
+            <td class="px-3 py-3 whitespace-nowrap">
               <button
                 type="button"
                 class="font-bold text-paper-primary-hover hover:underline"
@@ -106,22 +125,21 @@
               </button>
               <span
                 v-if="linha.urgente"
-                class="ml-2 px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold text-white"
+                class="inline-block ml-2 px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold leading-4 text-white whitespace-nowrap"
                 data-testid="urgente-lista"
               >
                 Urgente
               </span>
             </td>
             <td class="px-3 py-3 whitespace-nowrap">{{ formatarDia(linha.data_solicitacao) }}</td>
-            <td class="px-3 py-3 whitespace-nowrap">
+            <td class="px-3 py-3 min-w-40">
               {{ linha.paciente.nome }}
               <span v-if="linha.paciente.idade !== null" class="text-gray-500">· {{ linha.paciente.idade }} anos</span>
             </td>
             <td class="px-3 py-3 whitespace-nowrap">{{ linha.paciente.prontuario || 'Sem prontuário' }}</td>
-            <td class="px-3 py-3 whitespace-nowrap">{{ linha.origem }}</td>
-            <td class="px-3 py-3">
-              {{ linha.especialidade || 'Não informada' }}
-              <p v-if="linha.unidade" class="text-xs text-gray-500">{{ linha.unidade }}</p>
+            <td class="px-3 py-3 min-w-40">
+              {{ linha.origem }}<template v-if="linha.unidade"> · {{ linha.unidade }}</template>
+              <p class="text-xs text-gray-500">{{ linha.especialidade || 'Clínica não informada' }}</p>
             </td>
             <td class="px-3 py-3 whitespace-nowrap">
               <span
@@ -148,12 +166,12 @@
             </td>
           </tr>
           <tr v-if="store.lista && store.lista.solicitacoes.length === 0">
-            <td colspan="9" class="px-3 py-8 text-center text-gray-500">
+            <td colspan="8" class="px-3 py-8 text-center text-gray-500">
               {{ store.filtrosAtivos ? 'Nenhuma solicitação encontrada com os filtros aplicados.' : 'Nenhuma solicitação encontrada.' }}
             </td>
           </tr>
           <tr v-if="!store.lista">
-            <td colspan="9" class="px-3 py-8 text-center text-gray-500">
+            <td colspan="8" class="px-3 py-8 text-center text-gray-500">
               {{ store.carregandoLista ? 'Carregando solicitações...' : 'Não foi possível carregar a lista.' }}
             </td>
           </tr>
@@ -213,7 +231,7 @@ import {
   type ColunaDaLista,
 } from '../../stores/recebimento';
 
-const emit = defineEmits<{ abrir: [codigo: string]; semSolicitacao: [] }>();
+const emit = defineEmits<{ abrir: [codigo: string] }>();
 const store = useRecebimentoStore();
 const toast = useToast();
 
@@ -240,8 +258,7 @@ const COLUNAS: ColunaDaTabela[] = [
   { chave: 'data', rotulo: 'Solicitada em', ordenavel: 'data', filtro: 'data' },
   { chave: 'paciente', rotulo: 'Paciente', ordenavel: 'paciente', filtro: 'texto' },
   { chave: 'prontuario', rotulo: 'Prontuário', ordenavel: 'prontuario', filtro: 'texto' },
-  { chave: 'origem', rotulo: 'Origem', ordenavel: 'origem', filtro: 'texto' },
-  { chave: 'clinica', rotulo: 'Clínica', ordenavel: 'clinica', filtro: 'texto' },
+  { chave: 'origem_clinica', rotulo: 'Origem / clínica' },
   { chave: 'bancadas', rotulo: 'Exames', filtro: 'bancada' },
   { chave: 'amostras', rotulo: 'Amostras' },
   { chave: 'situacao', rotulo: 'Situação' },
