@@ -7,6 +7,10 @@ import Configuracoes from '../views/Configuracoes.vue';
 import Exemplos from '../views/Exemplos.vue';
 import Pacientes from '../views/Pacientes.vue';
 import RecebimentoAmostras from '../views/RecebimentoAmostras.vue';
+import FilaMacroscopia from '../views/FilaMacroscopia.vue';
+import FilaProcessamento from '../views/FilaProcessamento.vue';
+import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
+import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
 
 const routes = [
   {
@@ -35,6 +39,30 @@ const routes = [
     path: '/recebimento',
     name: 'Recebimento de Amostras',
     component: RecebimentoAmostras,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/filas/macroscopia',
+    name: 'FilaMacroscopia',
+    component: FilaMacroscopia,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/filas/processamento',
+    name: 'FilaProcessamento',
+    component: FilaProcessamento,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/macroscopia/:id',
+    name: 'MacroscopiaDetalhe',
+    component: MacroscopiaDetalhe,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/processamento/:id',
+    name: 'ProcessamentoDetalhe',
+    component: ProcessamentoDetalhe,
     meta: { requiresAuth: true },
   },
   {
