@@ -391,6 +391,9 @@ class MacroscopiaController(EtapaSetorController):
 
     async def criar_cassete(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Cria o cassete sob a amostra, com a próxima letra do caso quando o rótulo não vem."""
+        return await self._com_codigo_unico(lambda: self._criar_cassete(entrada, usuario, ip))
+
+    async def _criar_cassete(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         caso, ocorrencia, cassetes = await self._clivagem_editavel(entrada["numeroInterno"])
         numero = caso["numeroInterno"]
         codigo_amostra = entrada["codigoAmostra"].strip().upper()
@@ -459,6 +462,9 @@ class MacroscopiaController(EtapaSetorController):
 
     async def um_cassete_por_amostra(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Atalho: um cassete para cada amostra que ainda não tem, com letras em sequência."""
+        return await self._com_codigo_unico(lambda: self._um_cassete_por_amostra(numero, usuario, ip))
+
+    async def _um_cassete_por_amostra(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         caso, ocorrencia, cassetes = await self._clivagem_editavel(numero)
         numero = caso["numeroInterno"]
         registros = self._exigir_registros()

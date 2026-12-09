@@ -5,14 +5,17 @@ auditoria; as regras de fila e de chegada são as mesmas (atas de 28/10 e 18/11)
 """
 
 import re
-from typing import Any, Literal
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal, TypeVar
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.caso_etapa_helper import ler_retorno
 from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA
+from ..helpers.item_material_helper import TENTATIVAS_CODIGO_UNICO
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from .reception_controller import (
@@ -66,6 +69,9 @@ def _ordem_fila(item: dict[str, Any]) -> tuple[bool, str, str]:
     return (not item["urgente"], item["dataSolicitacao"] or "", item["numeroInterno"])
 
 
+Resultado = TypeVar("Resultado")
+
+
 class EtapaSetorController:
     """Fila e chegada de uma etapa; subclasses definem `ETAPA`, `SETOR`, `NO_SETOR` e `TIPOS_EXAME`."""
 
@@ -83,6 +89,25 @@ class EtapaSetorController:
 
     def _atende(self, tipo_exame: str) -> bool:
         return self.TIPOS_EXAME is None or tipo_exame in self.TIPOS_EXAME
+
+    async def _com_codigo_unico(self, operacao: Callable[[], Awaitable[Resultado]]) -> Resultado:
+        """Refaz a operação inteira quando outra gravação simultânea já usou o código calculado.
+
+        Vale para cassetes e lâminas (HC5 RNF005): a colisão de chave aparece no `flush`, antes
+        do commit da auditoria; o rollback descarta a tentativa, e a nova leitura calcula o
+        próximo código livre. Mesmo padrão do vínculo de IHQ na Recepção.
+        """
+        for tentativa in range(TENTATIVAS_CODIGO_UNICO):
+            try:
+                return await operacao()
+            except IntegrityError as erro:
+                await self.session.rollback()
+                if tentativa == TENTATIVAS_CODIGO_UNICO - 1:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Outra gravação simultânea usou o mesmo código neste caso. Tente novamente.",
+                    ) from erro
+        raise AssertionError("As tentativas de gerar um código único terminaram sem resposta")
 
     async def listar_fila(self, situacao: SituacaoFila = "TODAS") -> list[dict[str, Any]]:
         """Lista os casos com ocorrência ativa na etapa, urgentes no topo."""

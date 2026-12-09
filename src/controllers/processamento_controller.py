@@ -154,6 +154,9 @@ class ProcessamentoController(EtapaSetorController):
 
     async def gerar_sugeridas(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Para cada cassete ainda sem lâmina: uma H&E e uma por coloração especial da macro."""
+        return await self._com_codigo_unico(lambda: self._gerar_sugeridas(numero, usuario, ip))
+
+    async def _gerar_sugeridas(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         caso = await self._caso_existente(numero)
         numero = caso["numeroInterno"]
         ocorrencia = await self._ocorrencia_editavel(caso)
@@ -172,6 +175,9 @@ class ProcessamentoController(EtapaSetorController):
 
     async def criar_lamina(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Lâmina avulsa (nova lâmina ou coloração a mais) sob um cassete do caso."""
+        return await self._com_codigo_unico(lambda: self._criar_lamina(entrada, usuario, ip))
+
+    async def _criar_lamina(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         caso = await self._caso_existente(entrada["numeroInterno"])
         numero = caso["numeroInterno"]
         ocorrencia = await self._ocorrencia_editavel(caso)
