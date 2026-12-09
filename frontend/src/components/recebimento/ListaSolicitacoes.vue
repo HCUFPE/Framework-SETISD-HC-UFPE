@@ -7,15 +7,25 @@
           {{ descricaoDaOrdem }} Clique em uma linha para conferir.
         </p>
       </div>
-      <button
-        v-if="store.filtrosAtivos || store.ordenacaoDaLista"
-        type="button"
-        class="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-100"
-        data-testid="limpar-filtros"
-        @click="limparFiltros"
-      >
-        Limpar filtros e ordenação
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-if="store.filtrosAtivos || store.ordenacaoDaLista"
+          type="button"
+          class="px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-100"
+          data-testid="limpar-filtros"
+          @click="limparFiltros"
+        >
+          Limpar filtros e ordenação
+        </button>
+        <button
+          type="button"
+          class="px-3 py-2 text-sm font-bold text-paper-danger bg-white border border-paper-danger rounded hover:bg-orange-50"
+          data-testid="material-sem-solicitacao"
+          @click="emit('semSolicitacao')"
+        >
+          Material sem solicitação
+        </button>
+      </div>
     </div>
 
     <div class="w-full overflow-x-auto" :class="{ 'opacity-60': store.carregandoLista }">
@@ -66,7 +76,7 @@
               <select
                 v-else-if="coluna.filtro === 'bancada'"
                 v-model="store.filtrosDaLista.bancada"
-                aria-label="Filtrar por bancada"
+                aria-label="Filtrar por tipo de exame"
                 :class="CAMPO_FILTRO"
                 data-testid="filtro-bancada"
                 @change="aplicarFiltros"
@@ -131,6 +141,9 @@
               </span>
               <p v-if="linha.numeros_internos.length" class="mt-1 text-xs font-medium text-gray-600">
                 {{ linha.numeros_internos.join(', ') }}
+              </p>
+              <p v-if="linha.motivo_devolucao" class="mt-1 text-xs text-orange-800" data-testid="motivo-devolucao">
+                {{ linha.motivo_devolucao }}
               </p>
             </td>
           </tr>
@@ -200,7 +213,7 @@ import {
   type ColunaDaLista,
 } from '../../stores/recebimento';
 
-const emit = defineEmits<{ abrir: [codigo: string] }>();
+const emit = defineEmits<{ abrir: [codigo: string]; semSolicitacao: [] }>();
 const store = useRecebimentoStore();
 const toast = useToast();
 
@@ -211,7 +224,7 @@ const VIZINHAS_DA_ATUAL = 1;
 const CAMPO_FILTRO = 'w-full min-w-24 px-2 py-1 text-sm font-normal text-gray-700 bg-white border border-gray-300 rounded normal-case';
 const ESPERA_DA_DIGITACAO_MS = 400;
 
-/** Bancadas que podem aparecer na lista (as mesmas cadastradas para o recebimento). */
+/** Tipos de exame que podem aparecer na lista (os mesmos cadastrados para o recebimento). */
 const BANCADAS = ['CCV', 'CG', 'CO', 'HP', 'IHQ'];
 
 interface ColunaDaTabela {
@@ -229,7 +242,7 @@ const COLUNAS: ColunaDaTabela[] = [
   { chave: 'prontuario', rotulo: 'Prontuário', ordenavel: 'prontuario', filtro: 'texto' },
   { chave: 'origem', rotulo: 'Origem', ordenavel: 'origem', filtro: 'texto' },
   { chave: 'clinica', rotulo: 'Clínica', ordenavel: 'clinica', filtro: 'texto' },
-  { chave: 'bancadas', rotulo: 'Bancadas', filtro: 'bancada' },
+  { chave: 'bancadas', rotulo: 'Exames', filtro: 'bancada' },
   { chave: 'amostras', rotulo: 'Amostras' },
   { chave: 'situacao', rotulo: 'Situação' },
 ];
@@ -246,7 +259,7 @@ const ROTULOS: Record<ColunaDaLista, string> = {
 /** Texto sob o título: diz qual é a ordem atual, para a ordenação nunca ficar implícita. */
 const descricaoDaOrdem = computed(() => {
   const ordenacao = store.ordenacaoDaLista;
-  if (!ordenacao) return 'Urgências aguardando recebimento primeiro; depois, das mais recentes para as mais antigas.';
+  if (!ordenacao) return 'Congelações aguardando recebimento primeiro; depois, da mais antiga para a mais nova.';
   const direcao = ordenacao.direcao === 'asc' ? 'crescente' : 'decrescente';
   return `Ordenadas por ${ROTULOS[ordenacao.coluna]} (${direcao}).`;
 });

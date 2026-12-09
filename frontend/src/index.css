@@ -89,3 +89,28 @@
     @apply absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none;
   }
 }
+/* Impressão de etiquetas, ficha de trabalho e termo de não conformidade: só a área de impressão
+   vai para o papel (componente AreaDeImpressao). */
+.area-impressao {
+  display: none;
+}
+
+@media print {
+  body > *:not(.area-impressao) {
+    display: none !important;
+  }
+
+  .area-impressao {
+    display: block;
+    color: #000000;
+    font-family: 'Nunito', sans-serif;
+  }
+
+  .pagina-impressa {
+    break-after: page;
+  }
+
+  .pagina-impressa:last-child {
+    break-after: auto;
+  }
+}
