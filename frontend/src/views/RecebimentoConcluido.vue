@@ -9,6 +9,26 @@
 
     <template v-else>
       <section
+        v-if="temCongelacao"
+        role="alert"
+        class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 rounded-lg border-2 border-red-600 bg-red-50"
+        data-testid="alerta-congelacao"
+      >
+        <div>
+          <p class="text-lg font-extrabold text-red-800">Congelação: acione agora o residente de plantão, o patologista e o técnico.</p>
+          <p class="text-sm text-red-900">
+            O CO já está na fila da Congelação, urgente. Cortes e coloração no criostato, sem Macroscopia nem Processamento.
+          </p>
+        </div>
+        <router-link
+          to="/filas/congelacao"
+          class="px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-sm font-bold text-white"
+        >
+          Abrir a fila da Congelação
+        </router-link>
+      </section>
+
+      <section
         v-for="exame in exames"
         :key="exame.id"
         class="flex flex-wrap items-center justify-between gap-6 px-6 py-5 bg-white rounded-lg border-2 border-green-600 shadow-paper"
@@ -129,6 +149,8 @@ const carregando = ref(true);
 const imprimindo = ref<string | null>(null);
 const impressao = ref<Impressao | null>(null);
 const avulsa = ref('');
+/** Com um CO entre os recebidos, a Recepção aciona a equipe de plantão (RF020, RF024). */
+const temCongelacao = computed(() => exames.value.some((exame) => exame.tipo === 'CO'));
 const proxima = ref('');
 const campoProxima = ref<HTMLInputElement | null>(null);
 

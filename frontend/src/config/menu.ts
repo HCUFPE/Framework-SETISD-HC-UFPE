@@ -13,6 +13,7 @@ import {
   BuildingOffice2Icon,
   ChartBarIcon,
   Cog6ToothIcon,
+  FireIcon,
   InboxArrowDownIcon,
   MagnifyingGlassIcon,
   QueueListIcon,
@@ -46,6 +47,7 @@ export const MENU: EntradaDoMenu[] = [
     rotulo: 'Filas de trabalho',
     icone: QueueListIcon,
     itens: [
+      { rotulo: 'Congelação', rota: '/filas/congelacao', titulo: 'Fila – Congelação', icone: FireIcon },
       { rotulo: 'Macroscopia', rota: '/filas/macroscopia', titulo: 'Fila – Macroscopia', icone: ViewfinderCircleIcon },
       { rotulo: 'Processamento', rota: '/filas/processamento', titulo: 'Fila – Processamento', icone: BeakerIcon },
       { rotulo: 'IHQ', rota: '/filas/ihq', titulo: 'Fila – Imuno-histoquímica', icone: Squares2X2Icon },

@@ -9,6 +9,8 @@ import Pacientes from '../views/Pacientes.vue';
 import RecebimentoAmostras from '../views/RecebimentoAmostras.vue';
 import RecebimentoConcluido from '../views/RecebimentoConcluido.vue';
 import EmConstrucao from '../views/EmConstrucao.vue';
+import FilaCongelacao from '../views/FilaCongelacao.vue';
+import CongelacaoExame from '../views/CongelacaoExame.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -43,6 +45,18 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'Recebimento concluído',
     component: RecebimentoConcluido,
     meta: { requiresAuth: true, titulo: 'Recebimento concluído' },
+  },
+  {
+    path: '/filas/congelacao',
+    name: 'Fila – Congelação',
+    component: FilaCongelacao,
+    meta: { requiresAuth: true, titulo: 'Fila – Congelação' },
+  },
+  {
+    path: '/filas/congelacao/:id(\\d+)',
+    name: 'Congelação',
+    component: CongelacaoExame,
+    meta: { requiresAuth: true, titulo: 'Congelação' },
   },
   {
     path: '/configuracoes',

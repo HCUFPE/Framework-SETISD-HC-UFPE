@@ -118,6 +118,9 @@ app.include_router(admin.router)
 from .routers import recebimento
 app.include_router(recebimento.router)
 
+from .routers import congelacao
+app.include_router(congelacao.router)
+
 @app.get("/{full_path:path}")
 async def serve_frontend(full_path: str):
     """
