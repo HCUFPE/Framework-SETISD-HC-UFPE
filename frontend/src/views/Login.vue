@@ -75,6 +75,7 @@ import Card from '../components/Card.vue';
 import Button from '../components/Button.vue';
 import { ArrowRightOnRectangleIcon, EyeIcon, EyeSlashIcon, XCircleIcon } from '@heroicons/vue/24/outline';
 import { APP_VERSION, HOSPITAL_NAME, DEPARTMENT_NAME } from '../config/version';
+import { rotaInicialPorPermissoes } from '../helpers/rotas';
 
 const username = ref('recepcionista');
 const password = ref('demo');
@@ -114,7 +115,7 @@ const handleLogin = async () => {
   error.value = '';
   try {
     await authStore.login(username.value, password.value, rememberMe.value);
-    await router.push('/');
+    await router.push(rotaInicialPorPermissoes(authStore.hasPermission));
   } catch (e: any) {
     error.value = e.response?.data?.detail || e.message || 'An unknown error occurred';
   } finally {

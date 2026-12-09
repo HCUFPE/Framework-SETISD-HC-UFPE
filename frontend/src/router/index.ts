@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { rotaInicialPorPermissoes } from '../helpers/rotas';
 import { useAuthStore } from '../stores/auth';
 import Home from '../views/Home.vue';
 import Login from '../views/Login.vue';
@@ -65,7 +66,7 @@ const routes = [
     path: '/configuracoes',
     name: 'Configuracoes',
     component: Configuracoes,
-    meta: { requiresAuth: true, requiresPermission: 'usuarios:gerenciar' },
+    meta: { requiresAuth: true, requiresPermission: 'seguranca:gerenciar' },
   },
   {
     path: '/recepcao',
@@ -145,11 +146,26 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore();
   await authStore.initializeAuth();
 
+  if (to.path === '/') {
+    if (!authStore.isAuthenticated) {
+      return { name: 'Login' };
+    }
+    const destino = rotaInicialPorPermissoes(authStore.hasPermission);
+    if (destino !== '/') {
+      return destino;
+    }
+    return true;
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     return { name: 'Login' };
-  } else if (to.meta.requiresPermission && !authStore.hasPermission(to.meta.requiresPermission)) {
-    return { name: 'Início' };
   }
+
+  if (to.meta.requiresPermission && !authStore.hasPermission(to.meta.requiresPermission)) {
+    const destino = rotaInicialPorPermissoes(authStore.hasPermission);
+    return destino !== to.path ? destino : '/';
+  }
+
   return true;
 });
 
