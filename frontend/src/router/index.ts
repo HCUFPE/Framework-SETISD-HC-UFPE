@@ -11,6 +11,10 @@ import RecebimentoConcluido from '../views/RecebimentoConcluido.vue';
 import EmConstrucao from '../views/EmConstrucao.vue';
 import FilaCongelacao from '../views/FilaCongelacao.vue';
 import CongelacaoExame from '../views/CongelacaoExame.vue';
+import FilaMacroscopia from '../views/FilaMacroscopia.vue';
+import FilaProcessamento from '../views/FilaProcessamento.vue';
+import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
+import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -57,6 +61,30 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'Congelação',
     component: CongelacaoExame,
     meta: { requiresAuth: true, titulo: 'Congelação' },
+  },
+  {
+    path: '/filas/macroscopia',
+    name: 'FilaMacroscopia',
+    component: FilaMacroscopia,
+    meta: { requiresAuth: true, titulo: 'Fila – Macroscopia' },
+  },
+  {
+    path: '/filas/processamento',
+    name: 'FilaProcessamento',
+    component: FilaProcessamento,
+    meta: { requiresAuth: true, titulo: 'Fila – Processamento' },
+  },
+  {
+    path: '/macroscopia/:id',
+    name: 'MacroscopiaDetalhe',
+    component: MacroscopiaDetalhe,
+    meta: { requiresAuth: true, titulo: 'Macroscopia' },
+  },
+  {
+    path: '/processamento/:id',
+    name: 'ProcessamentoDetalhe',
+    component: ProcessamentoDetalhe,
+    meta: { requiresAuth: true, titulo: 'Processamento' },
   },
   {
     path: '/configuracoes',
