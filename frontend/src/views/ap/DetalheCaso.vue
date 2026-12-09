@@ -211,6 +211,9 @@
           </template>
 
           <template #macroscopia>
+            <div v-if="laudoVigente && authStore.hasPermission('macroscopia:corrigir_laudo')" class="mb-3 flex justify-end">
+              <Button variant="secondary" @click="corrigindoLaudo = true">Corrigir laudo</Button>
+            </div>
             <RegistrosEtapa
               :registros="registrosDe(['MACROSCOPIA', 'CONGELACAO'])"
               :vazio="caso.tipoExame === 'CO' ? 'O exame intraoperatório (congelação) ainda não foi registrado para este caso.' : 'A macroscopia ainda não foi registrada para este caso.'"
@@ -222,6 +225,15 @@
               </p>
               <HistoricoLaudoMacroscopico :versoes="caso.laudoMacroscopico!" />
             </div>
+            <CorrecaoLaudoModal
+              v-if="laudoVigente"
+              :show="corrigindoLaudo"
+              :numero-interno="caso.numeroInterno"
+              :vigente="laudoVigente"
+              :corrigir="corrigirLaudo"
+              @close="corrigindoLaudo = false"
+              @corrigido="aposCorrecaoLaudo"
+            />
           </template>
           <template #processamento>
             <RegistrosEtapa :registros="registrosDe(['PROCESSAMENTO'])" vazio="O processamento técnico ainda não foi registrado para este caso." />
@@ -414,7 +426,9 @@ import CancelarCasoModal from '../../components/ap/caso/CancelarCasoModal.vue';
 import PrintPreview from '../../components/ap/PrintPreview.vue';
 import FluxoCaso from '../../components/ap/caso/FluxoCaso.vue';
 import RegistrosEtapa from '../../components/ap/caso/RegistrosEtapa.vue';
+import CorrecaoLaudoModal from '../../components/ap/laudo/CorrecaoLaudoModal.vue';
 import HistoricoLaudoMacroscopico from '../../components/ap/laudo/HistoricoLaudoMacroscopico.vue';
+import { useResponsavel } from '../../composables/useResponsavel';
 import {
   ETAPAS,
   NAO_INFORMADO,
@@ -433,10 +447,10 @@ import {
 import { resumoMaterial, rotuloQuantidadeAmostras } from '../../helpers/aghu';
 import { formatarDataHora, horasDesde, tempoDecorrido } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
-import { mensagemDeErro } from '../../services/ap';
+import { macroscopiaService, mensagemDeErro } from '../../services/ap';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
-import type { EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
+import type { CorrecaoLaudoInput, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -444,12 +458,14 @@ const route = useRoute();
 const toast = useToast();
 const casosStore = useCasosStore();
 const authStore = useAuthStore();
+const responsavel = useResponsavel();
 
 const caso = computed(() => casosStore.casoAtual);
 const carregando = computed(() => casosStore.carregandoCaso);
 const aba = ref('resumo');
 const itemDestacado = ref<string | undefined>();
 const ncAberta = ref(false);
+const corrigindoLaudo = ref(false);
 const cancelamentoAberto = ref(false);
 const ihqParaCancelar = ref<ExameIhq | null>(null);
 const passoCancelamentoIhq = ref<1 | 2>(1);
@@ -612,6 +628,16 @@ const copiar = async () => {
 const aposAlteracao = async () => {
   ncAberta.value = false;
   await casosStore.recarregarCasoAtual();
+};
+
+const corrigirLaudo = async (input: CorrecaoLaudoInput): Promise<void> => {
+  await macroscopiaService.corrigirLaudo(input, responsavel.value);
+};
+
+const aposCorrecaoLaudo = async (): Promise<void> => {
+  corrigindoLaudo.value = false;
+  await casosStore.recarregarCasoAtual();
+  toast.success('Laudo macroscópico corrigido.');
 };
 
 /** Aba e item destacados conforme a URL (ex.: leitura do código de um item). */
