@@ -44,7 +44,7 @@ class SolicitacaoProviderInterface(ABC):
     ) -> Dict[str, Any]:
         """
         Retorna uma página de solicitações: as prioritárias primeiro e, dentro de cada grupo,
-        da mais recente para a mais antiga.
+        da mais antiga para a mais recente (UC001).
 
         Entram as que têm ao menos uma amostra de `codigos_lab` e, se `codigos_status` não
         for None, com um desses status. Cada solicitação vem completa, no mesmo formato de
@@ -61,7 +61,10 @@ class SolicitacaoProviderInterface(ABC):
         - "codigos_lab_filtro": só entram solicitações com amostra desses laboratórios (None não
           filtra; lista vazia não casa com nada).
         - "ordenar_por": uma das COLUNAS_ORDENAVEIS, e "direcao": "asc" ou "desc". Empates
-          seguem da mais recente para a mais antiga.
+          seguem da mais antiga para a mais recente (UC001).
+        - "itens_recebidos": textos "codigo_solicitacao:codigo_lab" de exames já recebidos no
+          sistema. Essas amostras não contam: a solicitação só entra se sobrar outra amostra que
+          atenda aos demais critérios (lista vazia ou ausente não tira nada).
 
         Formato de retorno: {"total": int, "solicitacoes": [...]}
         """

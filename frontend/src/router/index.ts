@@ -1,22 +1,25 @@
-import { createRouter, createWebHistory, NavigationGuardNext } from 'vue-router';
+import { createRouter, createWebHistory, NavigationGuardNext, RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
-import Home from '../views/Home.vue';
+import { ITENS_DO_MENU } from '../config/menu';
 import Login from '../views/Login.vue';
 import Configuracoes from '../views/Configuracoes.vue';
 
 import Exemplos from '../views/Exemplos.vue';
 import Pacientes from '../views/Pacientes.vue';
 import RecebimentoAmostras from '../views/RecebimentoAmostras.vue';
+import RecebimentoConcluido from '../views/RecebimentoConcluido.vue';
+import EmConstrucao from '../views/EmConstrucao.vue';
+import FilaCongelacao from '../views/FilaCongelacao.vue';
+import CongelacaoExame from '../views/CongelacaoExame.vue';
 import FilaMacroscopia from '../views/FilaMacroscopia.vue';
 import FilaProcessamento from '../views/FilaProcessamento.vue';
 import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
 import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
 
-const routes = [
+const rotasImplementadas: RouteRecordRaw[] = [
   {
     path: '/',
-    name: 'Início',
-    component: Home,
+    redirect: '/recebimento',
   },
   {
     path: '/login',
@@ -39,39 +42,70 @@ const routes = [
     path: '/recebimento',
     name: 'Recebimento de Amostras',
     component: RecebimentoAmostras,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Recebimento de Amostras' },
+  },
+  {
+    path: '/recebimento/concluido',
+    name: 'Recebimento concluído',
+    component: RecebimentoConcluido,
+    meta: { requiresAuth: true, titulo: 'Recebimento concluído' },
+  },
+  {
+    path: '/filas/congelacao',
+    name: 'Fila – Congelação',
+    component: FilaCongelacao,
+    meta: { requiresAuth: true, titulo: 'Fila – Congelação' },
+  },
+  {
+    path: '/filas/congelacao/:id(\\d+)',
+    name: 'Congelação',
+    component: CongelacaoExame,
+    meta: { requiresAuth: true, titulo: 'Congelação' },
   },
   {
     path: '/filas/macroscopia',
     name: 'FilaMacroscopia',
     component: FilaMacroscopia,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Fila – Macroscopia' },
   },
   {
     path: '/filas/processamento',
     name: 'FilaProcessamento',
     component: FilaProcessamento,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Fila – Processamento' },
   },
   {
     path: '/macroscopia/:id',
     name: 'MacroscopiaDetalhe',
     component: MacroscopiaDetalhe,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Macroscopia' },
   },
   {
     path: '/processamento/:id',
     name: 'ProcessamentoDetalhe',
     component: ProcessamentoDetalhe,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Processamento' },
   },
   {
     path: '/configuracoes',
     name: 'Configuracoes',
     component: Configuracoes,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, titulo: 'Administração' },
   },
 ];
+
+// Itens do menu que ainda não têm tela abrem a página "Em construção" (ver config/menu.ts).
+const caminhosImplementados = new Set(rotasImplementadas.map((rota) => rota.path));
+const rotasProvisorias: RouteRecordRaw[] = ITENS_DO_MENU.filter(
+  (item) => !caminhosImplementados.has(item.rota),
+).map((item) => ({
+  path: item.rota,
+  name: item.titulo,
+  component: EmConstrucao,
+  meta: { requiresAuth: true, titulo: item.titulo },
+}));
+
+const routes: RouteRecordRaw[] = [...rotasImplementadas, ...rotasProvisorias];
 
 const router = createRouter({
   history: createWebHistory(),

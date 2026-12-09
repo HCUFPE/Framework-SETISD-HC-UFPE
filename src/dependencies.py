@@ -69,3 +69,15 @@ def get_recebimento_provider(
 ) -> RecebimentoProviderInterface:
     """Fornece o provider de persistência do recebimento no banco local."""
     return RecebimentoSqlalchemyProvider(session=session)
+
+
+# --- Congelação (RF024) ---
+from .providers.interfaces.congelacao_provider_interface import CongelacaoProviderInterface
+from .providers.implementations.congelacao_sqlalchemy_provider import CongelacaoSqlalchemyProvider
+
+
+def get_congelacao_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> CongelacaoProviderInterface:
+    """Fornece o provider de persistência da congelação no banco local."""
+    return CongelacaoSqlalchemyProvider(session=session)

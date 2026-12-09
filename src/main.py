@@ -121,6 +121,9 @@ from .routers import recebimento, macroscopia_processamento
 app.include_router(recebimento.router)
 app.include_router(macroscopia_processamento.router)
 
+from .routers import congelacao
+app.include_router(congelacao.router)
+
 @app.get("/{full_path:path}")
 async def serve_frontend(full_path: str):
     """

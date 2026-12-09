@@ -69,6 +69,7 @@ class SolicitacaoPostgresProvider(SolicitacaoProviderInterface):
             "codigos_lab": list(codigos_lab),
             "filtrar_status": codigos_status is not None,
             "codigos_status": list(codigos_status or []),
+            "itens_recebidos": list(consulta.get("itens_recebidos") or []),
             "filtro_codigo": por_coluna.get("codigo"),
             "filtro_data": date.fromisoformat(dia) if dia else None,
             "filtro_paciente": por_coluna.get("paciente"),
