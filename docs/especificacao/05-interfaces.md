@@ -24,7 +24,7 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
 
 ### 4.1 Fila da Macroscopia (`MacroscopiaFila.vue`, rota `/macroscopia`)
 
-- **Perfis:** `macroscopia:registrar` (profissional da macroscopia, residente e patologista). **Caso de uso:** UC010.
+- **Perfis:** `macroscopia:registrar` (profissional da macroscopia e residente; decisão provisória de 09/12 pendente de confirmação do SAP quanto à operação da bancada pelo patologista). **Caso de uso:** UC010.
 - **API:** `GET /api/ap/macroscopia/fila?situacao=TODAS|PENDENTE|EM_ANDAMENTO` e `POST /api/ap/macroscopia/chegadas` (`{codigo}`).
 - **Conteúdo:**
   - urgentes no topo; em seguida, as solicitações mais antigas;
@@ -53,7 +53,7 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
 - **Texto do laudo:** gerado a partir das descrições, com o número interno no topo e um parágrafo por amostra, e editável antes de concluir. A conclusão é recusada se houver lacuna de máscara pendente.
 - **Depois de concluir:**
   - mostra o laudo vigente, com “Copiar texto” e “Imprimir/PDF” (o laudo fica guardado no sistema; não é transcrito no AGHU);
-  - “Corrigir laudo”, com `macroscopia:corrigir_laudo` (`POST /api/ap/macroscopia/laudo/versoes`, com texto, motivo e a versão vigente lida); a correção também é recusada se houver lacuna de máscara pendente;
+  - “Corrigir laudo”, com `macroscopia:corrigir_laudo` (`POST /api/ap/macroscopia/laudo/versoes`, com texto, motivo e a versão vigente lida); a correção também é recusada se houver lacuna de máscara pendente. O botão “Corrigir laudo” (`macroscopia:corrigir_laudo`) também fica disponível na aba **Macroscopia** do detalhe do caso (`DetalheCaso.vue`), permitindo a correção pelo patologista sem acesso à bancada;
   - o histórico de versões mostra as diferenças por linha (`HistoricoLaudoMacroscopico.vue`).
 - **Não conformidade (`NaoConformidadeBancada.vue`):**
   - API: `POST /api/ap/macroscopia/nao-conformidades`;

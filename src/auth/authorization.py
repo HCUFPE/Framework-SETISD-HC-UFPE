@@ -46,10 +46,12 @@ class Permissao(StrEnum):
     PROCESSAMENTO_CONCLUIR = "processamento:concluir"
 
 
-# Bancada de macroscopia executada por técnicos de macroscopia e residentes (reunião SAP de 18/11);
-# o patologista/staff não opera a fila/bancada, mas corrige laudos e solicita revisão da peça.
-# A concessão ao perfil amplo de técnico (28/10) aguarda validação do SAP.
-# Correção do laudo: técnico da macro, residente e staff, com registro de quem, o quê e quando (04/12).
+# Em 18/11 o SAP informou que a rotina da macroscopia é executada por 3 técnicos e 6 residentes,
+# e em 04/12 confirmou que o patologista/staff corrige o texto do laudo macroscópico (com registro
+# de quem, o quê e quando). A concessão ao perfil amplo de técnico (28/10) aguarda validação do SAP.
+# Decisão provisória da Dupla B (09/12, PR #11): PATOLOGISTA_PRECEPTOR não recebe
+# macroscopia:registrar nem macroscopia:concluir (mantendo macroscopia:corrigir_laudo e
+# macroscopia:solicitar_revisao), pendente de confirmação final na pauta consolidada ao SAP (M1 / PT-0008 / IHQ-0009).
 _PERMISSOES_MACROSCOPIA = frozenset({
     Permissao.MACROSCOPIA_REGISTRAR, Permissao.MACROSCOPIA_CONCLUIR, Permissao.MACROSCOPIA_CORRIGIR_LAUDO,
 })
