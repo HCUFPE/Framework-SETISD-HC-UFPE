@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...helpers.item_material_helper import PREFIXO_LAMINA, proximo_codigo, sufixo_sequencial
 from ...models.ap_reception import ApItemMaterial
 from ..interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 
@@ -31,11 +32,16 @@ class ProcessamentoSqliteProvider(ProcessamentoProviderInterface):
         laminas = [_lamina(item) for item in await self._itens_lamina(caso_numero)]
         if not incluir_removidas:
             laminas = [item for item in laminas if not item.get("removidoEm")]
-        return sorted(laminas, key=lambda item: (item["criadoEm"], int(item["codigo"].rsplit("-L", 1)[-1])))
+        # Lâminas legadas da carga de demonstração (ex.: `HP-0005/26-A-01`) não têm sufixo `-L{n}`.
+        return sorted(laminas, key=lambda item: (
+            item.get("criadoEm") or "",
+            sufixo_sequencial(item["codigo"], caso_numero, PREFIXO_LAMINA) or 0,
+            item["codigo"],
+        ))
 
     async def proximo_codigo_lamina(self, caso_numero: str) -> str:
-        # Opaco e sem dado pessoal (04-modelo-dados.md), como o do cassete.
-        return f"{caso_numero}-L{len(await self._itens_lamina(caso_numero)) + 1}"
+        # Opaco e sem dado pessoal (04-modelo-dados.md), como o do cassete; nunca reaproveitado.
+        return proximo_codigo(caso_numero, PREFIXO_LAMINA, [item.codigo for item in await self._itens_lamina(caso_numero)])
 
     async def criar_lamina(
         self, caso_numero: str, codigo: str, codigo_cassete: str, dados: dict[str, Any]

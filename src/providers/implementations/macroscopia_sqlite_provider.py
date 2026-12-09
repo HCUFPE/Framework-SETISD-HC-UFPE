@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...helpers.item_material_helper import PREFIXO_CASSETE, proximo_codigo
 from ...models.ap_reception import ApItemMaterial
 from ...models.ap_registro_diagnostico import ApRegistroDiagnostico
 from ...models.ap_registro_macroscopia import ApRegistroMacroscopia
@@ -170,7 +171,7 @@ class MacroscopiaSqliteProvider(MacroscopiaProviderInterface):
 
     async def proximo_codigo_cassete(self, caso_numero: str) -> str:
         # Opaco e sem dado pessoal (04-modelo-dados.md); nunca reaproveita o de um cassete removido.
-        return f"{caso_numero}-C{len(await self._blocos(caso_numero)) + 1}"
+        return proximo_codigo(caso_numero, PREFIXO_CASSETE, [item.codigo for item in await self._blocos(caso_numero)])
 
     async def criar_cassete(
         self, caso_numero: str, codigo: str, codigo_amostra: str, dados: dict[str, Any]
