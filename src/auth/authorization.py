@@ -34,6 +34,7 @@ class Permissao(StrEnum):
     CASOS_CANCELAR = "casos:cancelar"
     DEVOLUCOES_CONSULTAR = "devolucoes:consultar"
     DEVOLUCOES_ALTERAR_SITUACAO = "devolucoes:alterar_situacao"
+    MICROSCOPIA_CONSULTAR = "microscopia:consultar"
     SEGURANCA_GERENCIAR = "seguranca:gerenciar"
     AUDITORIA_CONSULTAR = "auditoria:consultar"
     MACROSCOPIA_REGISTRAR = "macroscopia:registrar"
@@ -76,9 +77,11 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                    Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                    Permissao.RECEPCAO_ACIONAR_PLANTAO}),
     Perfil.MEDICO_RESIDENTE: frozenset({Permissao.CASOS_CONSULTAR,
+                                        Permissao.MICROSCOPIA_CONSULTAR,
                                         Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                         Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
     Perfil.PATOLOGISTA_PRECEPTOR: frozenset({Permissao.CASOS_CONSULTAR,
+                                             Permissao.MICROSCOPIA_CONSULTAR,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                              Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
     # UC013/UC020 mencionam Citotécnico em processos futuros, mas as permissões
@@ -89,6 +92,7 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     # a extensão ao patologista (RF014) aguarda o SAP.
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
                                                   Permissao.MASCARAS_GERENCIAR,
+                                                  Permissao.MICROSCOPIA_CONSULTAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,
                                                   Permissao.DEVOLUCOES_CONSULTAR,

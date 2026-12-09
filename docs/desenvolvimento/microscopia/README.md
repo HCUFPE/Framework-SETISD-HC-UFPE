@@ -3,7 +3,8 @@
 Este roteiro reúne o contexto e os próximos passos da Dupla C. É um guia de
 desenvolvimento, não uma substituição da [especificação do projeto](../../especificacao/SPEC.md).
 Regras clínicas, permissões e contratos ainda não validados devem ser discutidos
-com o SAP e as demais equipes antes da implementação.
+com o SAP e as demais equipes antes da implementação. As decisões tomadas fora
+do escopo da especificação ficam registradas em [DECISOES.md](DECISOES.md); o retrato do que já existe (perfis, permissões, abas, API) está em [ESTADO-ATUAL.md](ESTADO-ATUAL.md).
 
 ## 1. Objetivo e divisão de trabalho
 
@@ -207,10 +208,10 @@ planejamento: caixas desmarcadas não representam funcionalidades prontas.
 
 ### 6.2. Fila e contexto
 
-- [ ] Listar casos HP em `EM_MICROSCOPIA` elegíveis segundo as regras validadas,
+- [x] Listar casos HP em `EM_MICROSCOPIA` elegíveis segundo as regras validadas,
   com número interno, identificação AGHU, paciente, material e urgência.
   Caso cancelado, devolvido ou concluído não deve aparecer como trabalho ativo.
-- [ ] Permitir busca e abertura do caso, preservando filtros e retorno à fila.
+- [x] Permitir busca e abertura do caso, preservando filtros e retorno à fila.
   Reutilizar os dados de solicitação, histórico e etapas existentes; apresentar
   explicitamente carregamento, vazio, indisponibilidade e erro.
 - [ ] Definir onde os casos aguardando aprovação serão encontrados pelo

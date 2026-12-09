@@ -23,6 +23,7 @@ import {
   type CasoService,
   type MacroscopiaService,
   type MascaraService,
+  type MicroscopiaService,
   type NaoConformidadeService,
   type ProcessamentoService,
 } from './types';
@@ -94,6 +95,10 @@ export const naoConformidadeServiceHttp: NaoConformidadeService = {
   listarDevolucoes: () => requisicao(() => api.get('/api/ap/devolucoes')),
   atualizarSituacao: (devolucaoId: number, situacao: SituacaoDevolucao, _usuario: Responsavel) =>
     requisicao(() => api.patch(`/api/ap/devolucoes/${devolucaoId}/situacao`, { situacao })),
+};
+
+export const microscopiaServiceHttp: MicroscopiaService = {
+  listarFila: () => requisicao(() => api.get('/api/ap/microscopia/fila')),
 };
 
 export const auditoriaServiceHttp: AuditoriaService = {

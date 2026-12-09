@@ -141,7 +141,7 @@ if os.path.exists(assets_dir):
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 # Roteadores da API
-from .routers import paciente, auth, admin, health, reception, solicitacao, macroscopia, mascaras, processamento
+from .routers import paciente, auth, admin, health, reception, solicitacao, macroscopia, mascaras, processamento, microscopy
 app.include_router(health.router)
 app.include_router(paciente.router)
 app.include_router(auth.router)
@@ -150,6 +150,7 @@ app.include_router(reception.router)
 app.include_router(macroscopia.router)
 app.include_router(mascaras.router)
 app.include_router(processamento.router)
+app.include_router(microscopy.router)
 app.include_router(solicitacao.router)
 
 @app.get("/{full_path:path}")

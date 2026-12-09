@@ -245,6 +245,19 @@ const secoes = computed<SecaoMenu[]>(() => [
     ],
   },
   {
+    titulo: 'Microscopia',
+    itens: [
+      {
+        chave: 'microscopia',
+        rotulo: 'Fila da Microscopia',
+        para: '/microscopia',
+        icone: BeakerIcon,
+        requerLogin: true,
+        permissao: 'microscopia:consultar',
+      },
+    ],
+  },
+  {
     titulo: 'Outros',
     itens: [
       { chave: 'inicio', rotulo: 'Início', para: '/', icone: HomeIcon },

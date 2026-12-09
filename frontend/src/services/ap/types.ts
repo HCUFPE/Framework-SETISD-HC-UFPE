@@ -23,6 +23,7 @@ import type {
   LaudoMacroscopicoVersoes,
   NaoConformidadeMacroscopiaInput,
   LaminasProcessamento,
+  ItemFilaMicroscopia,
   LeituraSolicitacao,
   NovaLaminaInput,
   NovoCasseteInput,
@@ -158,4 +159,10 @@ export interface MascaraService {
   criar(input: MascaraInput, usuario: Responsavel): Promise<MascaraTexto>;
   atualizar(id: number, input: MascaraInput, usuario: Responsavel): Promise<MascaraTexto>;
   alterarSituacao(id: number, ativo: boolean, usuario: Responsavel): Promise<MascaraTexto>;
+}
+
+/** Fila de trabalho da Microscopia (somente leitura). */
+export interface MicroscopiaService {
+  /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
+  listarFila(): Promise<ItemFilaMicroscopia[]>;
 }
