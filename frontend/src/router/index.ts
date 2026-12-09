@@ -15,6 +15,7 @@ import FilaMacroscopia from '../views/FilaMacroscopia.vue';
 import FilaProcessamento from '../views/FilaProcessamento.vue';
 import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
 import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
+import RedeTerceirizada from '../views/RedeTerceirizada.vue'
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -92,6 +93,13 @@ const rotasImplementadas: RouteRecordRaw[] = [
     component: Configuracoes,
     meta: { requiresAuth: true, titulo: 'Administração' },
   },
+  {
+  path: '/rede-terceirizada',
+  name: 'RedeTerceirizada',
+  component: RedeTerceirizada,
+  meta: { requiresAuth: true, titulo: 'Rede terceirizada' },
+},
+
 ];
 
 // Itens do menu que ainda não têm tela abrem a página "Em construção" (ver config/menu.ts).

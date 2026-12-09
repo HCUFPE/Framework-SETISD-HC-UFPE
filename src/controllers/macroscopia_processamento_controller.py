@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.audit_helper import registrar_auditoria
-from ..models.exame import Amostra, Exame, ProcedimentoHp, STATUS_RECEBIDO
+from ..models.exame import Amostra, Exame, ProcedimentoHp, ETAPA_RECEPCAO
 from ..models.macroscopia_processamento import Cassete, FluxoExame, Lamina
 
 FUSO_HOSPITAL = ZoneInfo("America/Recife")
@@ -56,7 +56,7 @@ async def listar_fila_setor(
     # Contadores para as abas superiores
     res_exames_hp = await db.execute(
         select(Exame).where(
-            Exame.status == STATUS_RECEBIDO,
+            Exame.etapa_atual == ETAPA_RECEPCAO,
             Exame.tipo.in_(TIPOS_MACROSCOPIA),
             Exame.deleted_at.is_(None),
         )
