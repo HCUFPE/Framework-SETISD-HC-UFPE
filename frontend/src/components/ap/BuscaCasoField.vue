@@ -68,7 +68,7 @@
       <div v-if="resultado.total === 0" class="px-3 py-3 text-sm text-gray-600" role="status">
         <p>Nenhum caso encontrado para <strong>{{ termoBuscado }}</strong>.</p>
         <button
-          v-if="solicitacaoPendente"
+          v-if="solicitacaoPendente && authStore.hasPermission('recepcao:receber')"
           type="button"
           class="focus-ring mt-2 inline-flex items-center gap-1 rounded font-bold text-paper-primary-strong underline-offset-2 hover:underline active:opacity-70"
           @mousedown.prevent="receberSolicitacao"
@@ -97,6 +97,7 @@ import StatusCasoBadge from './StatusCasoBadge.vue';
 import { extrairCodigoEamostra } from '../../helpers/aghu';
 import { rotaDoCaso } from '../../helpers/rotas';
 import { aghuService, mensagemDeErro } from '../../services/ap';
+import { useAuthStore } from '../../stores/auth';
 import { useCasosStore } from '../../stores/casos';
 import { useRecepcaoStore } from '../../stores/recepcao';
 import type { ResultadoBuscaCasos } from '../../types/ap';
@@ -107,6 +108,7 @@ const ESPERA_DIGITACAO_MS = 250;
 
 const router = useRouter();
 const toast = useToast();
+const authStore = useAuthStore();
 const casosStore = useCasosStore();
 const recepcaoStore = useRecepcaoStore();
 /** Código de solicitação AGHU sem caso, mas com exame aguardando recebimento (atalho para a recepção). */
@@ -144,7 +146,7 @@ const buscar = async (): Promise<void> => {
   try {
     const encontrado = await casosStore.buscar(texto, LIMITE_RESULTADOS);
     let pendente: string | null = null;
-    if (encontrado.total === 0 && /^[\d:-]+$/.test(texto)) {
+    if (authStore.hasPermission('recepcao:receber') && encontrado.total === 0 && /^[\d:-]+$/.test(texto)) {
       const { codigoSolicitacao } = extrairCodigoEamostra(texto);
       const exames = await aghuService.listarExamesDaSolicitacao(codigoSolicitacao).catch(() => []);
       if (exames.some((e) => e.situacaoRecepcao === 'AGUARDANDO_RECEBIMENTO')) pendente = texto;

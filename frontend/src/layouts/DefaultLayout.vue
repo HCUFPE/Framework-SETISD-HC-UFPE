@@ -210,7 +210,9 @@ const aoClicarItem = (item: ItemMenu) => {
 
 /** Mantém o contador de solicitações pendentes atualizado a cada navegação. */
 const atualizarContador = () => {
-  if (authStore.isAuthenticated) recepcaoStore.atualizarContagem();
+  if (authStore.isAuthenticated && authStore.hasPermission('recepcao:receber')) {
+    recepcaoStore.atualizarContagem();
+  }
 };
 
 // Close mobile sidebar on route change
