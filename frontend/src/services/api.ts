@@ -35,6 +35,14 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
+/**
+ * Rotas de autenticação cujo 401 é resposta definitiva (sessão ausente ou credenciais inválidas),
+ * e não token expirado: não disparam renovação nem logout.
+ */
+const ROTAS_SEM_RENOVACAO = ['/api/token/refresh', '/api/login'];
+const dispensaRenovacao = (url?: string) =>
+  !!url && ROTAS_SEM_RENOVACAO.some((rota) => url.split('?')[0].endsWith(rota));
+
 // Response error interceptor to handle expired tokens
 api.interceptors.response.use(
   response => response, // Simply return successful responses
@@ -43,7 +51,7 @@ api.interceptors.response.use(
     const authStore = useAuthStore();
 
     // Check if the error is 401 and it's not a retry request
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest?._retry && !dispensaRenovacao(originalRequest?.url)) {
       if (isRefreshing) {
         return new Promise(function(resolve, reject) {
           failedQueue.push({ resolve, reject });
