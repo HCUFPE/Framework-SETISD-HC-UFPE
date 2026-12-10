@@ -25,6 +25,8 @@ from .providers.implementations.ihq_sqlite_provider import IhqSqliteProvider
 from .providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from .providers.implementations.documento_sqlite_provider import DocumentoSqliteProvider
 from .providers.interfaces.documento_provider_interface import DocumentoProviderInterface
+from .providers.implementations.painel_sqlite_provider import PainelSqliteProvider
+from .providers.interfaces.painel_provider_interface import PainelProviderInterface
 
 
 def get_reception_provider(
@@ -74,6 +76,13 @@ def get_documento_provider(
 ) -> DocumentoProviderInterface:
     """Monta provider genérico de documentos clínicos na mesma sessão local."""
     return DocumentoSqliteProvider(session)
+
+
+def get_painel_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> PainelProviderInterface:
+    """Monta provider de leitura do Painel da Coordenação na sessão local."""
+    return PainelSqliteProvider(session)
 
 # 1. Funções "getter" simples e independentes (privadas por convenção)
 def _get_paciente_postgres_provider(

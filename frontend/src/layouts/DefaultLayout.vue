@@ -49,10 +49,10 @@
           <div class="border-t border-white border-opacity-20"></div>
         </div>
 
-        <!-- Links de Navegação (lista única, filtrada pelas permissões da sessão) -->
+        <!-- Links de Navegação (filtrados pelas permissões da sessão) -->
         <nav aria-label="Menu principal" class="space-y-1">
           <router-link
-            v-for="item in itensVisiveis"
+            v-for="item in itensPrincipais"
             :key="item.chave"
             :to="item.para"
             active-class=""
@@ -83,6 +83,34 @@
               {{ item.contador }}
             </span>
           </router-link>
+
+          <!-- Seção "Gestão": só aparece com ao menos um item permitido -->
+          <div v-if="itensGestao.length" role="group" aria-labelledby="menu-secao-gestao" class="pt-4 space-y-1">
+            <p
+              id="menu-secao-gestao"
+              :class="isCollapsed ? 'sr-only' : 'px-4 pb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400'"
+            >
+              Gestão
+            </p>
+            <div v-if="isCollapsed" class="mx-3 border-t border-white/20" aria-hidden="true"></div>
+            <router-link
+              v-for="item in itensGestao"
+              :key="item.chave"
+              :to="item.para"
+              active-class=""
+              exact-active-class=""
+              :title="isCollapsed ? item.rotulo : ''"
+              :aria-current="itemAtivo(item) ? 'page' : undefined"
+              :class="[
+                isCollapsed ? 'justify-center px-2' : 'px-4',
+                itemAtivo(item) ? 'bg-paper-active-link text-white' : '',
+              ]"
+              class="focus-ring relative flex items-center gap-3 py-2.5 rounded transition duration-200 hover:bg-paper-active-link hover:text-white active:bg-black/30"
+            >
+              <component :is="item.icone" class="h-6 w-6 shrink-0" aria-hidden="true" />
+              <span v-if="!isCollapsed" class="flex-1 min-w-0 leading-snug">{{ item.rotulo }}</span>
+            </router-link>
+          </div>
         </nav>
       </div>
 
@@ -139,6 +167,7 @@ import {
   SwatchIcon,
   DocumentDuplicateIcon,
   Cog6ToothIcon,
+  PresentationChartBarIcon,
 } from '@heroicons/vue/24/outline';
 import { PanelRight } from 'lucide-vue-next';
 import ProfileDropdown from '../components/ProfileDropdown.vue';
@@ -160,6 +189,8 @@ interface ItemMenu {
   /** Exibido apenas para administrador autenticado fora do modo mock. */
   somenteAdminInstitucional?: boolean;
   contador?: number;
+  /** Seção do menu; sem seção, o item fica na lista principal. */
+  secao?: 'gestao';
 }
 
 const sidebarOpen = ref(false);
@@ -186,6 +217,7 @@ const itens = computed<ItemMenu[]>(() => [
   { chave: 'microscopia', rotulo: 'Fila da Microscopia', para: '/microscopia', icone: EyeIcon, requerLogin: true, permissao: 'microscopia:consultar' },
   { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
   { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
+  { chave: 'painel', rotulo: 'Painel da Coordenação', para: '/painel', icone: PresentationChartBarIcon, requerLogin: true, permissao: 'painel:consultar', secao: 'gestao' },
   { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'seguranca:gerenciar', somenteAdminInstitucional: true },
 ]);
 
@@ -197,6 +229,10 @@ const itensVisiveis = computed(() =>
     (!item.somenteAdminInstitucional || authStore.isAdmin),
   ),
 );
+
+/** Itens da lista principal e da seção "Gestão". */
+const itensPrincipais = computed(() => itensVisiveis.value.filter((item) => !item.secao));
+const itensGestao = computed(() => itensVisiveis.value.filter((item) => item.secao === 'gestao'));
 
 /** Item ativo: o da rota atual ou o indicado em `meta.menu` (subtelas). */
 const itemAtivo = (item: ItemMenu): boolean => route.meta.menu === item.chave || route.path === item.para;

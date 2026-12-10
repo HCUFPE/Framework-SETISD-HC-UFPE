@@ -48,6 +48,7 @@ class Permissao(StrEnum):
     IHQ_CONCLUIR = "ihq:concluir"
     IHQ_GERENCIAR_CATALOGOS = "ihq:gerenciar_catalogos"
     DOCUMENTOS_CONSULTAR = "documentos:consultar"
+    PAINEL_CONSULTAR = "painel:consultar"
 
 
 # Em 18/11 o SAP informou que a rotina da macroscopia é executada por 3 técnicos e 6 residentes,
@@ -113,7 +114,9 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                                   Permissao.DEVOLUCOES_CONSULTAR,
                                                   Permissao.DEVOLUCOES_ALTERAR_SITUACAO,
                                                   Permissao.SEGURANCA_GERENCIAR,
-                                                  Permissao.AUDITORIA_CONSULTAR}),
+                                                  Permissao.AUDITORIA_CONSULTAR,
+                                                  # Painel da Coordenação (RF013/RF024): só a gestão.
+                                                  Permissao.PAINEL_CONSULTAR}),
 }
 
 

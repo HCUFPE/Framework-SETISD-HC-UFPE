@@ -31,6 +31,7 @@ import type {
   NaoConformidadeMacroscopiaInput,
   LaminasProcessamento,
   ItemFilaMicroscopia,
+  ResumoPainel,
   LeituraSolicitacao,
   NovaLaminaInput,
   NovoCasseteInput,
@@ -193,4 +194,9 @@ export interface IhqService {
   concluirRodada(input: ConcluirRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
   /** Conclui tecnicamente a IHQ -> RETORNADA_MICROSCOPIA sem alterar o HP. */
   concluirExame(input: ConcluirExameIhqInput, usuario: Responsavel): Promise<ResultadoConclusaoIhq>;
+}
+
+/** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */
+export interface PainelService {
+  obterResumo(): Promise<ResumoPainel>;
 }

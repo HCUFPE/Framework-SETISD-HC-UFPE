@@ -154,6 +154,7 @@ from .routers import (
     macroscopia,
     mascaras,
     microscopy,
+    painel,
     paciente,
     processamento,
     reception,
@@ -170,6 +171,7 @@ app.include_router(processamento.router)
 app.include_router(ihq.router)
 app.include_router(microscopy.router)
 app.include_router(documentos.router)
+app.include_router(painel.router)
 app.include_router(solicitacao.router)
 
 @app.get("/{full_path:path}")

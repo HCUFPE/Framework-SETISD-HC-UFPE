@@ -26,6 +26,7 @@ import {
   type MascaraService,
   type MicroscopiaService,
   type NaoConformidadeService,
+  type PainelService,
   type ProcessamentoService,
 } from './types';
 
@@ -100,6 +101,11 @@ export const naoConformidadeServiceHttp: NaoConformidadeService = {
 
 export const microscopiaServiceHttp: MicroscopiaService = {
   listarFila: () => requisicao(() => api.get('/api/ap/microscopia/fila')),
+};
+
+/** Sem implementação mock: o painel só exibe dados reais da API. */
+export const painelServiceHttp: PainelService = {
+  obterResumo: () => requisicao(() => api.get('/api/ap/painel/resumo')),
 };
 
 export const auditoriaServiceHttp: AuditoriaService = {
