@@ -3,11 +3,11 @@
 import json
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models.ap_caso_etapa import ApCasoEtapa
-from ...models.ap_reception import ApCaso
+from ...models.ap_reception import ApCaso, ApSolicitacao
 from ..interfaces.painel_provider_interface import PainelProviderInterface
 
 
@@ -20,7 +20,7 @@ def _urgente(payload: str | None) -> bool:
 
 
 class PainelSqliteProvider(PainelProviderInterface):
-    """Lê `ap_casos` e `ap_casos_etapa`; não consulta `ap_solicitacoes` (onde ficam os dados do paciente)."""
+    """Lê `ap_casos` e `ap_casos_etapa`. De `ap_solicitacoes` (dados do paciente) só faz um COUNT."""
 
     def __init__(self, session: AsyncSession):
         """Usa a sessão local da aplicação, sem abrir transação de escrita."""
@@ -56,3 +56,12 @@ class PainelSqliteProvider(PainelProviderInterface):
             }
             for caso, etapa, sequencia, status, iniciada, concluida, criado in resultado.all()
         ]
+
+    async def contar_solicitacoes_aguardando(self) -> int:
+        """Mesma regra do contador do menu: códigos AGHU distintos em AGUARDANDO_RECEBIMENTO."""
+        resultado = await self.session.execute(
+            select(func.count(func.distinct(ApSolicitacao.codigo_solicitacao))).where(
+                ApSolicitacao.situacao_recepcao == "AGUARDANDO_RECEBIMENTO"
+            )
+        )
+        return int(resultado.scalar_one())

@@ -5,7 +5,11 @@ Somente leitura. As contagens partem das ocorrências em `ap_casos_etapa`:
   (a mais recente) e não está devolvido, cancelado nem arquivado;
 - a **entrada na etapa** é a conclusão da ocorrência anterior do caso (quando foi
   encaminhado); sem ela, o início registrado da ocorrência; sem este, a criação da linha;
-- um caso **concluído** tem status `LAUDO_CONCLUIDO`, datado pela conclusão da Aprovação.
+- um caso **concluído** tem a Aprovação concluída na janela e status `LAUDO_CONCLUIDO`,
+  `EM_ARQUIVAMENTO` ou `ARQUIVADO` (o Arquivo vem depois e não tira o caso da contagem);
+- a linha da **Recepção** conta solicitações aguardando recebimento (só um COUNT em
+  `ap_solicitacoes`), sem urgência, tempo nem prazo: esses dados exigiriam ler o payload
+  da solicitação, que contém dados do paciente.
 """
 
 from collections import defaultdict
@@ -15,9 +19,14 @@ from typing import Any
 from ..helpers.caso_etapa_helper import STATUS_ATIVOS
 from ..providers.interfaces.painel_provider_interface import PainelProviderInterface
 
-# Etapas sempre exibidas, na ordem do fluxo HP. Outras (Congelação, Triagem, IHQ...)
-# entram no fim só quando têm casos ativos.
+# Etapas sempre exibidas. Outras (Congelação, Triagem, IHQ...) aparecem só com casos ativos.
 ETAPAS_PAINEL = ("RECEPCAO", "MACROSCOPIA", "PROCESSAMENTO", "MICROSCOPIA", "APROVACAO", "ARQUIVO")
+# Ordem de exibição, igual a ETAPAS de frontend/src/constants/ap.ts; desconhecidas vão para o fim.
+ORDEM_ETAPAS = (
+    "RECEPCAO", "MACROSCOPIA", "CONGELACAO", "PROCESSAMENTO", "IHQ",
+    "TRIAGEM_CITO", "MICROSCOPIA", "APROVACAO", "ARQUIVO", "EXTERNO",
+)
+ETAPA_SOLICITACOES = "RECEPCAO"
 
 # Prazo padrão por etapa em horas, igual a PRAZO_ETAPA_HORAS do frontend (`prazo_padrao`).
 # PROVISÓRIO até o SAP validar os prazos (RF022).
@@ -27,7 +36,7 @@ PRAZO_ETAPA_HORAS: dict[str, int] = {
 }
 
 STATUS_FORA_DO_ANDAMENTO = {"DEVOLVIDO", "CANCELADO", "ARQUIVADO"}
-STATUS_CONCLUIDO = "LAUDO_CONCLUIDO"
+STATUS_CONCLUIDOS = {"LAUDO_CONCLUIDO", "EM_ARQUIVAMENTO", "ARQUIVADO"}
 ETAPA_CONCLUSAO = "APROVACAO"
 # Recife não tem horário de verão; "hoje" é o dia civil do hospital.
 FUSO_HOSPITAL = timezone(timedelta(hours=-3))
@@ -75,10 +84,23 @@ def _data_conclusao(ocorrencias: list[dict[str, Any]]) -> datetime | None:
 def _linha_vazia(etapa: str) -> dict[str, Any]:
     """Linha da etapa sem casos, com o prazo de referência."""
     return {
-        "etapa": etapa, "ativos": 0, "urgentes": 0, "acimaDoPrazo": 0,
+        "etapa": etapa, "contagem": "casos", "ativos": 0, "urgentes": 0, "acimaDoPrazo": 0,
         "prazoHoras": PRAZO_ETAPA_HORAS.get(etapa),
         "tempoMedioMinutos": None, "tempoMaximoMinutos": None,
     }
+
+
+def _linha_solicitacoes(aguardando: int) -> dict[str, Any]:
+    """Linha da Recepção: solicitações aguardando recebimento, sem urgência, tempo nem prazo."""
+    return {
+        "etapa": ETAPA_SOLICITACOES, "contagem": "solicitacoes", "ativos": aguardando, "urgentes": None,
+        "acimaDoPrazo": 0, "prazoHoras": None, "tempoMedioMinutos": None, "tempoMaximoMinutos": None,
+    }
+
+
+def _posicao(etapa: str) -> int:
+    """Posição da etapa na ordem de exibição; desconhecidas ficam no fim."""
+    return ORDEM_ETAPAS.index(etapa) if etapa in ORDEM_ETAPAS else len(ORDEM_ETAPAS)
 
 
 class PainelController:
@@ -102,6 +124,7 @@ class PainelController:
         inicio_7_dias = inicio_hoje - timedelta(days=6)
 
         linhas = {etapa: _linha_vazia(etapa) for etapa in ETAPAS_PAINEL}
+        linhas[ETAPA_SOLICITACOES] = _linha_solicitacoes(await self.provider.contar_solicitacoes_aguardando())
         tempos: dict[str, list[float]] = defaultdict(list)
         totais = {
             "ativos": 0, "urgentes": 0, "acimaDoPrazo": 0, "concluidosHoje": 0,
@@ -115,7 +138,7 @@ class PainelController:
                 totais["cancelados"] += 1
             elif status == "DEVOLVIDO":
                 totais["devolvidos"] += 1
-            elif status == STATUS_CONCLUIDO:
+            elif status in STATUS_CONCLUIDOS:
                 concluido_em = _data_conclusao(ocorrencias)
                 if concluido_em and inicio_hoje <= concluido_em <= agora:
                     totais["concluidosHoje"] += 1
@@ -128,12 +151,16 @@ class PainelController:
             if indice is None:
                 continue
             etapa = ocorrencias[indice]["etapa"]
-            linha = linhas.setdefault(etapa, _linha_vazia(etapa))
-            linha["ativos"] += 1
             totais["ativos"] += 1
             if caso["urgente"]:
-                linha["urgentes"] += 1
                 totais["urgentes"] += 1
+            if etapa == ETAPA_SOLICITACOES:
+                # A linha da Recepção conta solicitações; o caso entra só nos totais (não ocorre hoje).
+                continue
+            linha = linhas.setdefault(etapa, _linha_vazia(etapa))
+            linha["ativos"] += 1
+            if caso["urgente"]:
+                linha["urgentes"] += 1
             entrada = _entrada_na_etapa(ocorrencias, indice)
             if entrada is None:
                 continue
@@ -148,4 +175,5 @@ class PainelController:
             linhas[etapa]["tempoMedioMinutos"] = round(sum(valores) / len(valores))
             linhas[etapa]["tempoMaximoMinutos"] = round(max(valores))
 
-        return {"geradoEm": agora.isoformat(), "totais": totais, "etapas": list(linhas.values())}
+        etapas = sorted(linhas.values(), key=lambda linha: _posicao(linha["etapa"]))
+        return {"geradoEm": agora.isoformat(), "totais": totais, "etapas": etapas}

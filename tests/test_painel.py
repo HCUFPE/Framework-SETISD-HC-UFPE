@@ -16,6 +16,7 @@ PERFIS_NEGADOS = [
     "residente", "patologista", "citotecnico", "arquivo", "sem-perfil",
 ]
 AGORA = datetime.now(timezone.utc)
+RECIFE = timezone(timedelta(hours=-3))
 
 
 def token(client, username: str) -> dict[str, str]:
@@ -28,6 +29,37 @@ def token(client, username: str) -> dict[str, str]:
 def iso(horas_atras: float) -> str:
     """Instante ISO (UTC, com `Z`) `horas_atras` antes do relógio dos testes."""
     return (AGORA - timedelta(hours=horas_atras)).isoformat().replace("+00:00", "Z")
+
+
+def ontem_em_recife(hora: int) -> str:
+    """Instante ISO (UTC) de ontem, na hora cheia informada do horário de Recife."""
+    ontem = (AGORA.astimezone(RECIFE) - timedelta(days=1)).replace(hour=hora, minute=0, second=0, microsecond=0)
+    return ontem.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def criar_solicitacao_aguardando(client, grupo_id: str, codigo: str) -> None:
+    """Insere solicitação aguardando recebimento, com dados fictícios do paciente no payload."""
+    payload = {
+        "id": grupo_id, "codigoSolicitacao": codigo, "prontuario": f"PRON-{codigo}",
+        "nomePaciente": f"PACIENTE AGUARDANDO {codigo}", "dataNascimento": "1980-02-02", "urgente": True,
+    }
+    database = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO ap_solicitacoes (id, codigo_solicitacao, tipo_exame, situacao_recepcao, "
+            "data_solicitacao, payload) VALUES (?, ?, ?, 'AGUARDANDO_RECEBIMENTO', '2026-12-01', ?)",
+            (grupo_id, codigo, grupo_id.split(":")[1], json.dumps(payload)),
+        )
+
+
+def contar_aguardando(client) -> int:
+    """Códigos de solicitação distintos aguardando recebimento (inclui a carga mínima dos testes)."""
+    database = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(database) as connection:
+        return connection.execute(
+            "SELECT COUNT(DISTINCT codigo_solicitacao) FROM ap_solicitacoes "
+            "WHERE situacao_recepcao = 'AGUARDANDO_RECEBIMENTO'"
+        ).fetchone()[0]
 
 
 def criar_caso(
@@ -98,6 +130,15 @@ def massa_conhecida(client) -> None:
     criar_caso(client, "HP-0009/26", [recebido, ("MACROSCOPIA", "CONCLUIDA", iso(50), iso(40)),
                                       ("PROCESSAMENTO", "DISPENSADA", None, iso(3)),
                                       ("MACROSCOPIA", "PENDENTE", None, None)], status="EM_MACROSCOPIA")
+    # Arquivado ontem: Aprovação às 09h e Arquivo às 11h (Recife). Conta como concluído, não como ativo.
+    criar_caso(client, "HP-0010/26", [recebido,
+                                      ("APROVACAO", "CONCLUIDA", ontem_em_recife(8), ontem_em_recife(9)),
+                                      ("ARQUIVO", "CONCLUIDA", ontem_em_recife(10), ontem_em_recife(11))],
+               status="ARQUIVADO")
+    # Recepção: 2 códigos aguardando (um deles com dois grupos de exame).
+    criar_solicitacao_aguardando(client, "PAINEL0001:HP", "PAINEL0001")
+    criar_solicitacao_aguardando(client, "PAINEL0001:CG", "PAINEL0001")
+    criar_solicitacao_aguardando(client, "PAINEL0002:HP", "PAINEL0002")
 
 
 def test_contagens_por_etapa_e_totais(client):
@@ -110,7 +151,7 @@ def test_contagens_por_etapa_e_totais(client):
     ]
     contagens = {etapa: (linha["ativos"], linha["urgentes"]) for etapa, linha in etapas.items()}
     assert contagens == {
-        "RECEPCAO": (0, 0), "MACROSCOPIA": (1, 0), "PROCESSAMENTO": (2, 1),
+        "RECEPCAO": (contar_aguardando(client), None), "MACROSCOPIA": (1, 0), "PROCESSAMENTO": (2, 1),
         "MICROSCOPIA": (1, 1), "APROVACAO": (0, 0), "ARQUIVO": (1, 0),
     }
 
@@ -121,43 +162,89 @@ def test_contagens_por_etapa_e_totais(client):
     assert processamento["acimaDoPrazo"] == 1
     assert processamento["prazoHoras"] == 48
     assert etapas["MICROSCOPIA"]["tempoMaximoMinutos"] == pytest.approx(5 * 60, abs=2)
-    assert etapas["RECEPCAO"]["tempoMedioMinutos"] is None
+    recepcao = etapas["RECEPCAO"]
+    assert recepcao["contagem"] == "solicitacoes"
+    assert (recepcao["tempoMedioMinutos"], recepcao["tempoMaximoMinutos"], recepcao["prazoHoras"]) == (None, None, None)
 
     totais = resposta.json()["totais"]
     assert totais["ativos"] == 5
     assert totais["urgentes"] == 2
     assert totais["cancelados"] == 1
     assert totais["devolvidos"] == 1
-    assert totais["concluidos7Dias"] == 2
+    # HP-0004 (há 1 min), HP-0005 (há 3 dias) e HP-0010 (arquivado, aprovado ontem às 09h).
+    assert totais["concluidos7Dias"] == 3
     assert totais["acimaDoPrazo"] == 1
+
+
+class ProviderFalso:
+    """Provider em memória para testar as regras do controller com relógio fixo."""
+
+    def __init__(self, casos, ocorrencias, aguardando: int = 0):
+        self.casos, self.ocorrencias, self.aguardando = casos, ocorrencias, aguardando
+
+    async def listar_casos(self):
+        return self.casos
+
+    async def listar_ocorrencias(self):
+        return self.ocorrencias
+
+    async def contar_solicitacoes_aguardando(self):
+        return self.aguardando
+
+
+def ocorrencia(caso: str, etapa: str, sequencia: int, status: str, concluida: str | None = None) -> dict:
+    """Ocorrência no formato do provider."""
+    return {"casoNumero": caso, "etapa": etapa, "sequencia": sequencia, "status": status,
+            "iniciadaEm": None, "concluidaEm": concluida, "criadoEm": concluida or "2026-12-01T00:00:00Z"}
 
 
 def test_concluidos_hoje_usa_o_dia_civil_do_hospital():
     agora = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)  # 12h em Recife
-    casos = [{"numeroInterno": n, "tipoExame": "HP", "status": "LAUDO_CONCLUIDO", "urgente": False}
-             for n in ("A", "B", "C", "D")]
+    status = {"A": "LAUDO_CONCLUIDO", "B": "LAUDO_CONCLUIDO", "C": "LAUDO_CONCLUIDO",
+              "D": "LAUDO_CONCLUIDO", "E": "ARQUIVADO", "F": "EM_ARQUIVAMENTO"}
+    casos = [{"numeroInterno": n, "tipoExame": "HP", "status": s, "urgente": False} for n, s in status.items()]
     conclusoes = {
         "A": "2026-12-10T03:30:00Z",  # 00h30 de 10/12 em Recife: hoje
         "B": "2026-12-10T02:30:00Z",  # 23h30 de 09/12 em Recife: ontem
         "C": "2026-12-04T03:00:00Z",  # 00h de 04/12: dentro dos 7 dias (04 a 10/12)
         "D": "2026-12-04T02:59:00Z",  # 23h59 de 03/12: fora
+        "E": "2026-12-10T12:00:00Z",  # 09h de hoje; arquivado às 11h do mesmo dia
+        "F": "2026-12-08T15:00:00Z",  # 12h de 08/12; em arquivamento
     }
-    ocorrencias = [
-        {"casoNumero": n, "etapa": "APROVACAO", "sequencia": 1, "status": "CONCLUIDA",
-         "iniciadaEm": None, "concluidaEm": data, "criadoEm": data}
-        for n, data in conclusoes.items()
+    ocorrencias = [ocorrencia(n, "APROVACAO", 1, "CONCLUIDA", data) for n, data in conclusoes.items()]
+    ocorrencias.append(ocorrencia("E", "ARQUIVO", 2, "CONCLUIDA", "2026-12-10T14:00:00Z"))
+    ocorrencias.append(ocorrencia("F", "ARQUIVO", 2, "PENDENTE"))
+
+    resumo = asyncio.run(PainelController(ProviderFalso(casos, ocorrencias)).resumo(agora))
+    assert resumo["totais"]["concluidosHoje"] == 2  # A e E
+    assert resumo["totais"]["concluidos7Dias"] == 5  # A, B, C, E e F
+    # O arquivado não volta ao andamento; o caso em arquivamento segue ativo no Arquivo.
+    assert resumo["totais"]["ativos"] == 1
+
+
+def test_etapas_seguem_a_ordem_de_exibicao():
+    agora = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
+    casos = [{"numeroInterno": n, "tipoExame": t, "status": "EM_ANDAMENTO", "urgente": False}
+             for n, t in (("IHQ-1", "HP"), ("CO-1", "CO"))]
+    ocorrencias = [ocorrencia("IHQ-1", "IHQ", 1, "PENDENTE"), ocorrencia("CO-1", "CONGELACAO", 1, "PENDENTE")]
+    resumo = asyncio.run(PainelController(ProviderFalso(casos, ocorrencias, aguardando=3)).resumo(agora))
+    assert [linha["etapa"] for linha in resumo["etapas"]] == [
+        "RECEPCAO", "MACROSCOPIA", "CONGELACAO", "PROCESSAMENTO", "IHQ", "MICROSCOPIA", "APROVACAO", "ARQUIVO",
     ]
+    assert resumo["etapas"][0]["ativos"] == 3
 
-    class Fake:
-        async def listar_casos(self):
-            return casos
 
-        async def listar_ocorrencias(self):
-            return ocorrencias
-
-    totais = asyncio.run(PainelController(Fake()).resumo(agora))["totais"]
-    assert totais["concluidosHoje"] == 1
-    assert totais["concluidos7Dias"] == 3
+def test_recepcao_conta_solicitacoes_aguardando_sem_dados_do_paciente(client):
+    antes = por_etapa(client.get(RESUMO, headers=token(client, "admin")))["RECEPCAO"]["ativos"]
+    criar_solicitacao_aguardando(client, "PAINEL0001:HP", "PAINEL0001")
+    criar_solicitacao_aguardando(client, "PAINEL0001:CG", "PAINEL0001")
+    criar_solicitacao_aguardando(client, "PAINEL0002:HP", "PAINEL0002")
+    resposta = client.get(RESUMO, headers=token(client, "admin"))
+    recepcao = por_etapa(resposta)["RECEPCAO"]
+    assert recepcao["ativos"] == antes + 2  # códigos distintos, como o contador do menu
+    assert recepcao["urgentes"] is None and recepcao["prazoHoras"] is None
+    for proibido in ("PACIENTE AGUARDANDO", "PRON-", "1980-02-02", "PAINEL000"):
+        assert proibido not in resposta.text
 
 
 def test_resposta_nao_contem_dados_identificaveis_do_paciente(client):
@@ -165,8 +252,8 @@ def test_resposta_nao_contem_dados_identificaveis_do_paciente(client):
     resposta = client.get(RESUMO, headers=token(client, "admin"))
     assert resposta.status_code == 200
     texto = resposta.text
-    for proibido in ("PACIENTE FICTICIO", "PRON-", "1970-01-01", "nomePaciente", "prontuario",
-                     "dataNascimento", "codigoSolicitacao", "HP-000"):
+    for proibido in ("PACIENTE FICTICIO", "PACIENTE AGUARDANDO", "PRON-", "1970-01-01", "1980-02-02",
+                     "nomePaciente", "prontuario", "dataNascimento", "codigoSolicitacao", "HP-00", "PAINEL000"):
         assert proibido not in texto
     assert set(resposta.json()) == {"geradoEm", "totais", "etapas"}
 
@@ -176,7 +263,8 @@ def test_painel_vazio_responde_sucesso_com_zeros(client):
     assert resposta.status_code == 200
     corpo = resposta.json()
     assert corpo["totais"]["ativos"] == 0
-    assert all(linha["ativos"] == 0 and linha["tempoMedioMinutos"] is None for linha in corpo["etapas"])
+    casos = [linha for linha in corpo["etapas"] if linha["contagem"] == "casos"]
+    assert all(linha["ativos"] == 0 and linha["tempoMedioMinutos"] is None for linha in casos)
 
 
 def test_consulta_nao_grava_auditoria(client):

@@ -14,3 +14,7 @@ class PainelProviderInterface(ABC):
     @abstractmethod
     async def listar_ocorrencias(self) -> list[dict[str, Any]]:
         """Lista as ocorrências de etapa: `{casoNumero, etapa, sequencia, status, iniciadaEm, concluidaEm, criadoEm}`."""
+
+    @abstractmethod
+    async def contar_solicitacoes_aguardando(self) -> int:
+        """Conta os códigos de solicitação AGHU aguardando recebimento (só o número, nenhuma coluna)."""
