@@ -882,8 +882,10 @@ export interface ItemFilaMicroscopia {
 /** Linha do Painel da Coordenação: andamento de uma etapa, sem dados do paciente. */
 export interface EtapaPainel {
   etapa: EtapaCodigo;
+  /** `solicitacoes` só na Recepção: solicitações aguardando recebimento, sem urgência, tempo nem prazo. */
+  contagem: 'casos' | 'solicitacoes';
   ativos: number;
-  urgentes: number;
+  urgentes: number | null;
   /** Casos na etapa há mais tempo que o prazo padrão. */
   acimaDoPrazo: number;
   prazoHoras: number | null;

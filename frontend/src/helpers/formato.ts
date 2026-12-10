@@ -10,6 +10,14 @@ const dataHora = new Intl.DateTimeFormat('pt-BR', {
   minute: '2-digit',
 });
 const data = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const dataHoraRecife = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Recife',
+});
 
 /** Texto exibido para datas ausentes ou inválidas. */
 const NAO_INFORMADO = 'Não informado';
@@ -26,6 +34,12 @@ function paraData(iso?: string | null): Date | null {
 export function formatarDataHora(iso?: string | null): string {
   const valor = paraData(iso);
   return valor ? dataHora.format(valor).replace(',', '') : NAO_INFORMADO;
+}
+
+/** "dd/mm/aaaa hh:mm" no horário do hospital (America/Recife), qualquer que seja o fuso do navegador. */
+export function formatarDataHoraRecife(iso?: string | null): string {
+  const valor = paraData(iso);
+  return valor ? dataHoraRecife.format(valor).replace(',', '') : NAO_INFORMADO;
 }
 
 /** "dd/mm/aaaa" a partir de uma data ISO (ou AAAA-MM-DD). */
