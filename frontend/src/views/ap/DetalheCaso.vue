@@ -249,24 +249,80 @@
                     <h3 class="text-lg font-extrabold text-gray-900">{{ ihq.codigoInternoIhq }}</h3>
                     <Badge :variant="STATUS_EXAME_IHQ[ihq.status].variante" size="sm">{{ STATUS_EXAME_IHQ[ihq.status].rotulo }}</Badge>
                   </div>
-                  <Button
-                    v-if="podeCancelarIhq(ihq)"
-                    variant="secondary"
-                    size="sm"
-                    @click="abrirCancelamentoIhq(ihq)"
-                  >
-                    <XCircleIcon class="h-4 w-4 mr-1.5" aria-hidden="true" /> Cancelar IHQ
-                  </Button>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <router-link
+                      v-if="authStore.hasPermission('ihq:registrar')"
+                      :to="`/ihq/${ihq.codigoInternoIhq}`"
+                      class="focus-ring rounded px-2 py-1 text-sm font-semibold text-paper-primary-strong hover:underline"
+                    >
+                      Abrir bancada
+                    </router-link>
+                    <Button
+                      v-if="podeCancelarIhq(ihq)"
+                      variant="secondary"
+                      size="sm"
+                      @click="abrirCancelamentoIhq(ihq)"
+                    >
+                      <XCircleIcon class="h-4 w-4 mr-1.5" aria-hidden="true" /> Cancelar IHQ
+                    </Button>
+                  </div>
                 </header>
                 <dl class="grid gap-3 sm:grid-cols-2 text-sm">
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Solicitação AGHU</dt><dd>{{ ihq.solicitacaoAghuCodigo }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Recebida em</dt><dd>{{ formatarDataHora(ihq.recebidaEm) }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Registrada por</dt><dd>{{ ihq.registradaPor.nome }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Anticorpos</dt><dd>{{ ihq.anticorpos.join(', ') || 'A definir pela IHQ' }}</dd></div>
+                  <div v-if="ihq.concluidaTecnicamenteEm" class="sm:col-span-2">
+                    <dt class="text-xs font-bold uppercase text-gray-500">Concluída tecnicamente em</dt>
+                    <dd>{{ formatarDataHora(ihq.concluidaTecnicamenteEm) }}</dd>
+                  </div>
                   <div v-if="ihq.laboratorioExterno" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Laboratório externo</dt><dd>{{ ihq.laboratorioExterno }}</dd></div>
-                  <div v-if="ihq.resultadoTecnico" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Resultado técnico</dt><dd>{{ ihq.resultadoTecnico }}</dd></div>
+                  <div v-if="ihq.observacaoTecnica || ihq.resultadoTecnico" class="sm:col-span-2">
+                    <dt class="text-xs font-bold uppercase text-gray-500">Observação técnica</dt>
+                    <dd>{{ ihq.observacaoTecnica || ihq.resultadoTecnico }}</dd>
+                  </div>
                   <div v-if="ihq.observacao" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Observação</dt><dd>{{ ihq.observacao }}</dd></div>
                 </dl>
+                <section v-if="(ihq.rodadas?.length ?? 0) > 0" class="mt-4 border-t border-gray-100 pt-3">
+                  <h4 class="text-xs font-bold uppercase text-gray-500">Rodadas</h4>
+                  <ol class="mt-2 space-y-2">
+                    <li
+                      v-for="rodada in ihq.rodadas"
+                      :key="rodada.id"
+                      class="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm"
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-bold text-gray-900">Rodada {{ rodada.numeroRodada }}</span>
+                          <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
+                            {{ rodada.viaExecucao === 'INTERNA' ? 'Interna' : 'Externa' }}
+                          </Badge>
+                          <Badge :variant="rodada.status === 'CONCLUIDA' ? 'success' : rodada.status === 'AGUARDANDO_RESULTADO' ? 'warning' : 'default'" size="sm">
+                            {{ rotuloStatusRodadaIhq(rodada.status) }}
+                          </Badge>
+                        </div>
+                        <span class="text-xs text-gray-500">
+                          <template v-if="rodada.iniciadaEm">Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}</template>
+                          <template v-if="rodada.concluidaEm"> · Concluída {{ formatarDataHora(rodada.concluidaEm) }}</template>
+                        </span>
+                      </div>
+                      <p v-if="rodada.laboratorioExternoNome" class="mt-1 text-xs text-gray-600">
+                        Laboratório: {{ rodada.laboratorioExternoNome }}
+                      </p>
+                      <p class="mt-1 text-xs text-gray-600">
+                        <strong>Blocos:</strong> {{ rodada.blocosSelecionados.join(', ') || 'Não informados' }}
+                      </p>
+                      <p class="mt-1 text-xs text-gray-700">
+                        <strong>Anticorpos:</strong>
+                        {{
+                          rodada.anticorpos
+                            .map((a) => `${a.nome} (${a.status}${a.observacaoTecnica ? ` — ${a.observacaoTecnica}` : ''})`)
+                            .join(', ') || 'Nenhum'
+                        }}
+                      </p>
+                    </li>
+                  </ol>
+                </section>
                 <div v-if="ihq.status === 'CANCELADA' && ihq.cancelamento" class="mt-3 rounded-md border border-gray-300 bg-gray-50 p-3">
                   <p class="text-xs font-bold uppercase text-gray-600">Cancelamento da IHQ</p>
                   <p class="mt-1 text-sm text-gray-800">{{ ihq.cancelamento.motivo }}</p>
@@ -523,6 +579,17 @@ const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
     return STATUS_EXAME_IHQ[derivado.status as StatusExameIhq]?.rotulo ?? derivado.status;
   }
   return STATUS_CASO[derivado.status as StatusCaso]?.rotulo ?? derivado.status;
+};
+
+const rotuloStatusRodadaIhq = (status: string): string => {
+  const mapa: Record<string, string> = {
+    PLANEJADA: 'Planejada',
+    EM_EXECUCAO: 'Em execução',
+    AGUARDANDO_RESULTADO: 'Aguardando resultado',
+    CONCLUIDA: 'Concluída',
+    CANCELADA: 'Cancelada',
+  };
+  return mapa[status] ?? status;
 };
 
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {

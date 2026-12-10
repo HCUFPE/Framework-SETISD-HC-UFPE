@@ -434,6 +434,189 @@ class IhqSqliteProvider(IhqProviderInterface):
             for exame in exames
         ]
 
+    async def buscar_rodada(self, rodada_id: int) -> dict[str, Any] | None:
+        """Carrega uma rodada pelo ID com seus anticorpos ativos."""
+        rodada = await self.session.get(ApRodadaIhq, rodada_id)
+        if rodada is None:
+            return None
+        rodadas = await self.listar_rodadas(rodada.codigo_interno_ihq)
+        return next((item for item in rodadas if item["id"] == rodada_id), None)
+
+    async def criar_rodada_interna(
+        self,
+        *,
+        codigo_interno_ihq: str,
+        numero_rodada: int,
+        blocos_selecionados: Sequence[str],
+        anticorpo_ids: Sequence[int],
+        responsavel: dict[str, str],
+        agora: str,
+        observacao: str | None = None,
+    ) -> dict[str, Any]:
+        """Insere nova rodada interna `EM_EXECUCAO` e anticorpos `INTERNO`/`SOLICITADO`."""
+        codigo = codigo_interno_ihq.strip().upper()
+        rodada = ApRodadaIhq(
+            codigo_interno_ihq=codigo,
+            numero_rodada=numero_rodada,
+            via_execucao="INTERNA",
+            laboratorio_externo_id=None,
+            blocos_selecionados=_dump(list(blocos_selecionados)),
+            status="EM_EXECUCAO",
+            responsavel=_dump(responsavel),
+            iniciada_em=agora,
+            enviada_em=None,
+            recebida_em=None,
+            concluida_em=None,
+            observacao=observacao,
+            criado_em=agora,
+            atualizado_em=agora,
+        )
+        self.session.add(rodada)
+        await self.session.flush()
+
+        for anticorpo_id in anticorpo_ids:
+            self.session.add(
+                ApRodadaIhqAnticorpo(
+                    rodada_ihq_id=rodada.id,
+                    anticorpo_id=int(anticorpo_id),
+                    disponibilidade_verificada="INTERNO",
+                    observacao_tecnica=None,
+                    status="SOLICITADO",
+                    removido_em=None,
+                )
+            )
+        await self.session.flush()
+        criada = await self.buscar_rodada(rodada.id)
+        if criada is None:
+            raise RuntimeError(f"Rodada {rodada.id} não foi encontrada após criação.")
+        return criada
+
+    async def atualizar_rodada_interna(
+        self,
+        *,
+        rodada_id: int,
+        blocos_selecionados: Sequence[str] | None,
+        observacao: str | None,
+        atualizar_observacao: bool,
+        anticorpos: Sequence[dict[str, Any]] | None,
+        remover_anticorpo_ids: Sequence[int],
+        agora: str,
+    ) -> dict[str, Any] | None:
+        """Atualiza campos da rodada `EM_EXECUCAO` e aplica soft delete via `removido_em`."""
+        rodada = await self.session.get(ApRodadaIhq, rodada_id)
+        if rodada is None or rodada.status != "EM_EXECUCAO":
+            return None
+
+        if blocos_selecionados is not None:
+            rodada.blocos_selecionados = _dump(list(blocos_selecionados))
+        if atualizar_observacao:
+            rodada.observacao = observacao
+        rodada.atualizado_em = agora
+
+        ativos_result = await self.session.execute(
+            select(ApRodadaIhqAnticorpo)
+            .where(
+                ApRodadaIhqAnticorpo.rodada_ihq_id == rodada_id,
+                ApRodadaIhqAnticorpo.removido_em.is_(None),
+            )
+            .order_by(ApRodadaIhqAnticorpo.id.asc())
+        )
+        ativos_por_anticorpo = {
+            item.anticorpo_id: item for item in ativos_result.scalars().all()
+        }
+        remover_set = {int(item) for item in remover_anticorpo_ids}
+
+        if anticorpos is not None:
+            mantidos_ids = {
+                int(item["anticorpoId"])
+                for item in anticorpos
+                if int(item["anticorpoId"]) not in remover_set
+            }
+            for anticorpo_id, linha in ativos_por_anticorpo.items():
+                if anticorpo_id not in mantidos_ids:
+                    linha.removido_em = agora
+
+            for item in anticorpos:
+                anticorpo_id = int(item["anticorpoId"])
+                if anticorpo_id in remover_set:
+                    continue
+                obs_item = item.get("observacaoTecnica")
+                obs_limpa = obs_item.strip() if isinstance(obs_item, str) and obs_item.strip() else None
+                status_item = str(item.get("status") or "SOLICITADO").strip().upper()
+                if anticorpo_id in ativos_por_anticorpo:
+                    existente = ativos_por_anticorpo[anticorpo_id]
+                    existente.status = status_item
+                    existente.observacao_tecnica = obs_limpa
+                else:
+                    self.session.add(
+                        ApRodadaIhqAnticorpo(
+                            rodada_ihq_id=rodada_id,
+                            anticorpo_id=anticorpo_id,
+                            disponibilidade_verificada="INTERNO",
+                            observacao_tecnica=obs_limpa,
+                            status=status_item,
+                            removido_em=None,
+                        )
+                    )
+        elif remover_set:
+            for anticorpo_id, linha in ativos_por_anticorpo.items():
+                if anticorpo_id in remover_set:
+                    linha.removido_em = agora
+
+        await self.session.flush()
+        return await self.buscar_rodada(rodada_id)
+
+    async def concluir_rodada(
+        self,
+        *,
+        rodada_id: int,
+        agora: str,
+        observacao: str | None = None,
+        atualizar_observacao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Transita rodada `EM_EXECUCAO` -> `CONCLUIDA` de forma condicional."""
+        valores: dict[str, Any] = {
+            "status": "CONCLUIDA",
+            "concluida_em": agora,
+            "atualizado_em": agora,
+        }
+        if atualizar_observacao:
+            valores["observacao"] = observacao
+        resultado = await self.session.execute(
+            update(ApRodadaIhq)
+            .where(ApRodadaIhq.id == rodada_id, ApRodadaIhq.status == "EM_EXECUCAO")
+            .values(**valores)
+        )
+        if resultado.rowcount != 1:
+            return None
+        rodada = await self.session.get(ApRodadaIhq, rodada_id)
+        if rodada is not None:
+            await self.session.refresh(rodada)
+        return await self.buscar_rodada(rodada_id)
+
+    async def sincronizar_resumo_exame(
+        self,
+        codigo_interno_ihq: str,
+        *,
+        anticorpos: Sequence[str],
+        novo_status: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Atualiza lista resumida de anticorpos no `payload` e status consolidado do exame."""
+        codigo = codigo_interno_ihq.strip().upper()
+        registro = await self.session.get(ApExameIhq, codigo)
+        if registro is None:
+            return None
+        payload = json.loads(registro.payload) if registro.payload else {}
+        payload["codigoInternoIhq"] = codigo
+        payload["anticorpos"] = list(anticorpos)
+        if novo_status is not None:
+            registro.status = novo_status
+            payload["status"] = novo_status
+        registro.payload = _dump(payload)
+        await self.session.flush()
+        rodadas = await self.listar_rodadas(codigo)
+        return _exame_base_payload(registro, rodadas)
+
     async def atualizar_status_exame(
         self,
         codigo_interno_ihq: str,

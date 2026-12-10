@@ -158,7 +158,7 @@ export const mascaraServiceHttp: MascaraService = {
   alterarSituacao: (id, ativo) => requisicao(() => api.patch(`/api/ap/mascaras/${id}/situacao`, { ativo })),
 };
 
-/** Fila e chegada da IHQ: códigos com barra sempre em query ou corpo, nunca no path. */
+/** Fila, chegada e bancada da IHQ: códigos com barra sempre em query ou corpo, nunca no path. */
 export const ihqServiceHttp: IhqService = {
   listarFila: (filtros = {}) => {
     const params: Record<string, string | boolean> = {};
@@ -168,5 +168,11 @@ export const ihqServiceHttp: IhqService = {
     return requisicao(() => api.get('/api/ap/ihq/fila', { params }));
   },
   registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/ihq/chegadas', { codigo })),
+  obterBancada: (codigoInternoIhq) =>
+    requisicao(() => api.get('/api/ap/ihq/bancada', { params: { codigo: codigoInternoIhq } })),
+  criarRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas', input)),
+  atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
+  concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
+  concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),
 };
 

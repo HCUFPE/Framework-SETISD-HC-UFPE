@@ -4,6 +4,10 @@
  */
 import { db } from '../../../mocks/ap/db';
 import type {
+  AnticorpoCatalogo,
+  AnticorpoRodadaResumo,
+  BancadaIhq,
+  BlocoDisponivelIhq,
   CasoAp,
   CasoEtapa,
   ExameIhq,
@@ -12,6 +16,9 @@ import type {
   ItemMaterial,
   Responsavel,
   ResultadoChegadaIhq,
+  ResultadoConclusaoIhq,
+  ResultadoRodadaIhq,
+  RodadaIhqResumo,
   StatusExameIhq,
 } from '../../../types/ap';
 import { ServiceError, type IhqService } from '../types';
@@ -32,6 +39,120 @@ const STATUS_EXAME_ENCERRADOS = new Set<StatusExameIhq>([
   'RESULTADO_REGISTRADO',
 ]);
 const STATUS_CASO_EXCLUIDOS = new Set(['DEVOLVIDO', 'CANCELADO']);
+
+const CATALOGO_ANTICORPOS_MOCK: AnticorpoCatalogo[] = [
+  'HER2',
+  'PMS2',
+  'MLH1',
+  'MSH6',
+  'MSH2',
+  'P63',
+  'Ki-67',
+  'RE',
+  'RP',
+  'CD20',
+  'CD3',
+  'CD30',
+  'CDX2',
+  'CK7',
+  'CK20',
+  'TTF-1',
+  'S100',
+].map((nome, indice) => ({
+  id: indice + 1,
+  nome,
+  sigla: nome,
+  descricao: null,
+  disponivelInternamentePadrao: true,
+  ativo: true,
+}));
+
+let proximoIdRodadaMock = 100;
+let proximoIdAnticorpoRodadaMock = 1000;
+
+function blocosAtivosDoCaso(caso: CasoAp): BlocoDisponivelIhq[] {
+  return achatarMateriais(caso.materiais)
+    .filter(
+      (item) =>
+        (item.tipoItem === 'BLOCO' || item.tipoItem === 'CELL_BLOCK') &&
+        item.status !== 'DESCARTADO_CONFORME_REGRA',
+    )
+    .map((item) => ({
+      codigo: item.codigo,
+      casoNumero: caso.numeroInterno,
+      codigoAmostra: null,
+      tipoItem: item.tipoItem as 'BLOCO' | 'CELL_BLOCK',
+      rotulo: item.rotulo.replace(/^BLOCO\s+/i, ''),
+      origem: item.origem,
+      status: item.status,
+      descricao: item.descricao ?? null,
+      criadoEm: item.criadoEm,
+    }));
+}
+
+function sincronizarResumoAnticorpos(ihq: ExameIhq): void {
+  const vistos = new Set<string>();
+  const nomes: string[] = [];
+  for (const rodada of ihq.rodadas ?? []) {
+    if (rodada.status === 'CANCELADA') continue;
+    for (const item of rodada.anticorpos) {
+      if (item.status === 'CANCELADO') continue;
+      if (!vistos.has(item.nome)) {
+        vistos.add(item.nome);
+        nomes.push(item.nome);
+      }
+    }
+  }
+  ihq.anticorpos = nomes;
+}
+
+function montarBancadaMock(caso: CasoAp, ihq: ExameIhq): BancadaIhq {
+  const ocorrencia = ocorrenciaAtivaIhq(caso, ihq.codigoInternoIhq) ?? null;
+  const editavel =
+    !STATUS_EXAME_ENCERRADOS.has(ihq.status) &&
+    !STATUS_CASO_EXCLUIDOS.has(caso.status) &&
+    ihq.status !== 'SOLICITADA';
+  return copia({
+    exame: { ...ihq, rodadas: ihq.rodadas ?? [] },
+    caso: {
+      numeroInterno: caso.numeroInterno,
+      tipoExame: caso.tipoExame,
+      status: caso.status,
+      etapaAtual: caso.etapaAtual,
+      urgente: caso.urgente,
+      procedimento: caso.procedimento,
+      quantidade: caso.quantidade,
+      dataEntradaSap: caso.dataEntradaSap,
+      solicitacao: caso.solicitacao,
+    },
+    ocorrencia,
+    editavel,
+    blocosDisponiveis: blocosAtivosDoCaso(caso),
+    catalogoAnticorpos: CATALOGO_ANTICORPOS_MOCK,
+    rodadas: ihq.rodadas ?? [],
+  });
+}
+
+function localizarExameExato(codigoBruto: string): { caso: CasoAp; ihq: ExameIhq } {
+  const codigo = normalizarCodigo(codigoBruto);
+  for (const caso of db.casos) {
+    const ihq = caso.ihqs.find((item) => item.codigoInternoIhq === codigo);
+    if (ihq) return { caso, ihq };
+  }
+  throw new ServiceError(404, `Exame IHQ ${codigo} não encontrado.`);
+}
+
+function exigirEditavelMock(caso: CasoAp, ihq: ExameIhq): void {
+  if (STATUS_CASO_EXCLUIDOS.has(caso.status)) {
+    throw new ServiceError(409, `O caso de origem ${caso.numeroInterno} não permite alterações.`);
+  }
+  if (STATUS_EXAME_ENCERRADOS.has(ihq.status)) {
+    throw new ServiceError(409, `O exame ${ihq.codigoInternoIhq} está em status ${ihq.status} e é somente leitura.`);
+  }
+  if (ihq.status === 'SOLICITADA') {
+    throw new ServiceError(409, `Registre a chegada do exame ${ihq.codigoInternoIhq} na bancada antes de operar rodadas.`);
+  }
+}
 
 function achatarMateriais(itens: ItemMaterial[]): ItemMaterial[] {
   return itens.flatMap((item) => [item, ...achatarMateriais(item.filhos ?? [])]);
@@ -288,5 +409,152 @@ export const ihqServiceMock: IhqService = {
       assumidoPor: usuario,
       caso: montarCaso(caso),
     });
+  },
+
+  async obterBancada(codigoInternoIhq: string): Promise<BancadaIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(codigoInternoIhq);
+    return montarBancadaMock(caso, ihq);
+  },
+
+  async criarRodada(input, usuario): Promise<ResultadoRodadaIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const blocosAtivos = new Set(blocosAtivosDoCaso(caso).map((b) => b.codigo));
+    const blocos = [...new Set(input.blocosSelecionados.map(normalizarCodigo))];
+    if (!blocos.length || blocos.some((b) => !blocosAtivos.has(b))) {
+      throw new ServiceError(422, 'Selecione ao menos um bloco ativo válido do caso de origem.');
+    }
+    const anticorposSelecionados = [...new Set(input.anticorpoIds)]
+      .map((id) => CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === id && a.ativo))
+      .filter((a): a is AnticorpoCatalogo => Boolean(a));
+    if (!anticorposSelecionados.length || anticorposSelecionados.length !== new Set(input.anticorpoIds).size) {
+      throw new ServiceError(422, 'Selecione apenas anticorpos ativos do catálogo.');
+    }
+    const agora = agoraIso();
+    const rodadas = (ihq.rodadas ??= []);
+    const rodadaId = ++proximoIdRodadaMock;
+    const rodada: RodadaIhqResumo = {
+      id: rodadaId,
+      codigoInternoIhq: ihq.codigoInternoIhq,
+      numeroRodada: Math.max(0, ...rodadas.map((r) => r.numeroRodada)) + 1,
+      viaExecucao: 'INTERNA',
+      laboratorioExternoId: null,
+      laboratorioExternoNome: null,
+      blocosSelecionados: blocos,
+      status: 'EM_EXECUCAO',
+      responsavel: usuario,
+      iniciadaEm: agora,
+      enviadaEm: null,
+      recebidaEm: null,
+      concluidaEm: null,
+      observacao: input.observacao?.trim() || null,
+      criadoEm: agora,
+      atualizadoEm: agora,
+      anticorpos: anticorposSelecionados.map((a): AnticorpoRodadaResumo => ({
+        id: ++proximoIdAnticorpoRodadaMock,
+        rodadaIhqId: rodadaId,
+        anticorpoId: a.id,
+        nome: a.nome,
+        sigla: a.sigla,
+        disponibilidadeVerificada: 'INTERNO',
+        observacaoTecnica: null,
+        status: 'SOLICITADO',
+      })),
+    };
+    rodadas.push(rodada);
+    sincronizarResumoAnticorpos(ihq);
+    registrarHistorico(caso, usuario, 'IHQ', 'IHQ_RODADA_CRIADA', `Rodada ${rodada.numeroRodada} da IHQ ${ihq.codigoInternoIhq} iniciada`);
+    registrarAuditoria(usuario, 'IHQ_RODADA_CRIADA', `rodada_ihq:${rodada.id}`, null, { rodada: copia(rodada) });
+    return { rodada: copia(rodada), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async atualizarRodada(input, usuario): Promise<ResultadoRodadaIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const rodada = (ihq.rodadas ?? []).find((r) => r.id === input.rodadaId);
+    if (!rodada) throw new ServiceError(404, 'Rodada não encontrada.');
+    if (rodada.status !== 'EM_EXECUCAO') throw new ServiceError(409, 'Somente rodadas em execução podem ser editadas.');
+    const anterior = copia(rodada);
+    if (input.blocosSelecionados) rodada.blocosSelecionados = [...new Set(input.blocosSelecionados.map(normalizarCodigo))];
+    if (input.observacao !== undefined) rodada.observacao = input.observacao?.trim() || null;
+    if (input.anticorpos) {
+      const remover = new Set(input.removerAnticorpoIds ?? []);
+      const novos: AnticorpoRodadaResumo[] = [];
+      for (const item of input.anticorpos) {
+        if (remover.has(item.anticorpoId)) continue;
+        const existente = rodada.anticorpos.find((a) => a.anticorpoId === item.anticorpoId);
+        const cat = CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === item.anticorpoId && a.ativo);
+        if (!existente && !cat) throw new ServiceError(422, 'Anticorpo inválido.');
+        novos.push({
+          id: existente?.id ?? ++proximoIdAnticorpoRodadaMock,
+          rodadaIhqId: rodada.id,
+          anticorpoId: item.anticorpoId,
+          nome: existente?.nome ?? cat!.nome,
+          sigla: existente?.sigla ?? cat!.sigla,
+          disponibilidadeVerificada: existente?.disponibilidadeVerificada ?? 'INTERNO',
+          observacaoTecnica: item.observacaoTecnica?.trim() || null,
+          status: item.status,
+        });
+      }
+      if (!novos.length) throw new ServiceError(422, 'A rodada deve manter ao menos um anticorpo ativo.');
+      rodada.anticorpos = novos;
+    }
+    rodada.atualizadoEm = agoraIso();
+    sincronizarResumoAnticorpos(ihq);
+    registrarAuditoria(usuario, 'IHQ_RODADA_ATUALIZADA', `rodada_ihq:${rodada.id}`, { rodada: anterior }, { rodada: copia(rodada) });
+    return { rodada: copia(rodada), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async concluirRodada(input, usuario): Promise<ResultadoRodadaIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const rodada = (ihq.rodadas ?? []).find((r) => r.id === input.rodadaId);
+    if (!rodada) throw new ServiceError(404, 'Rodada não encontrada.');
+    if (rodada.status !== 'EM_EXECUCAO') throw new ServiceError(409, 'A rodada já foi encerrada.');
+    if (rodada.anticorpos.some((a) => a.status === 'SOLICITADO' || a.status === 'PENDENTE')) {
+      throw new ServiceError(422, 'Existem anticorpos pendentes na rodada.');
+    }
+    if (!rodada.anticorpos.some((a) => a.status === 'EXECUTADO')) {
+      throw new ServiceError(422, 'A rodada exige ao menos um anticorpo EXECUTADO.');
+    }
+    const anterior = copia(rodada);
+    const agora = agoraIso();
+    rodada.status = 'CONCLUIDA';
+    rodada.concluidaEm = agora;
+    rodada.atualizadoEm = agora;
+    if (input.observacao !== undefined) rodada.observacao = input.observacao?.trim() || null;
+    sincronizarResumoAnticorpos(ihq);
+    registrarHistorico(caso, usuario, 'IHQ', 'IHQ_RODADA_CONCLUIDA', `Rodada ${rodada.numeroRodada} da IHQ ${ihq.codigoInternoIhq} concluída`);
+    registrarAuditoria(usuario, 'IHQ_RODADA_CONCLUIDA', `rodada_ihq:${rodada.id}`, { rodada: anterior }, { rodada: copia(rodada) });
+    return { rodada: copia(rodada), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async concluirExame(input, usuario): Promise<ResultadoConclusaoIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const rodadas = ihq.rodadas ?? [];
+    if (rodadas.some((r) => ['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO'].includes(r.status))) {
+      throw new ServiceError(422, 'Conclua as rodadas em aberto antes de concluir tecnicamente a IHQ.');
+    }
+    if (!rodadas.some((r) => r.status === 'CONCLUIDA')) {
+      throw new ServiceError(422, 'É necessário concluir ao menos uma rodada antes de encerrar tecnicamente a IHQ.');
+    }
+    const agora = agoraIso();
+    const statusAnterior = ihq.status;
+    ihq.status = 'RETORNADA_MICROSCOPIA';
+    ihq.concluidaTecnicamenteEm = agora;
+    ihq.observacaoTecnica = input.observacaoTecnica?.trim() || ihq.observacaoTecnica || null;
+    const ocorrencia = ocorrenciaAtivaIhq(caso, ihq.codigoInternoIhq) ?? null;
+    if (ocorrencia) {
+      Object.assign(ocorrencia, { status: 'CONCLUIDA', concluidaEm: agora, responsavelFim: usuario });
+    }
+    registrarHistorico(caso, usuario, 'IHQ', 'IHQ_CONCLUIDA', `IHQ ${ihq.codigoInternoIhq} concluída tecnicamente`, ihq.observacaoTecnica ?? undefined);
+    registrarAuditoria(usuario, 'IHQ_CONCLUIDA', `exame_ihq:${ihq.codigoInternoIhq}`, { status: statusAnterior }, { status: ihq.status });
+    return { exame: copia(ihq), ocorrencia: copia(ocorrencia), bancada: montarBancadaMock(caso, ihq) };
   },
 };

@@ -9,7 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
 from ..helpers.ihq_helper import (
+    STATUS_ANTICORPO_PENDENTES_CONCLUSAO,
     STATUS_EXAME_ENCERRADOS,
+    STATUS_RODADA_ABERTAS,
+    derivar_status_exame,
     exame_imutavel,
     resumo_anticorpos_rodadas,
 )
@@ -376,4 +379,543 @@ class IhqController:
             "ocorrencia": ocorrencia,
             "assumidoPor": responsavel,
             "caso": await self.casos.buscar_caso(numero_caso) or caso,
+        }
+
+    # --- Bancada, rodadas internas e conclusão técnica (IHQ-0003) ------------------
+
+    async def _carregar_exame_e_caso(
+        self, codigo_interno_ihq: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Busca exame IHQ e seu caso de origem; responde 404 se ausente."""
+        codigo = normalizar_codigo(codigo_interno_ihq)
+        exame = await self.ihq.buscar_exame(codigo)
+        if exame is None:
+            raise HTTPException(
+                status_code=404, detail=f"Exame IHQ {codigo} não encontrado."
+            )
+        caso = await self.casos.buscar_caso(exame["casoNumero"])
+        if caso is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Caso de origem {exame['casoNumero']} não encontrado.",
+            )
+        return exame, caso
+
+    def _exigir_exame_editavel(self, exame: dict[str, Any], caso: dict[str, Any]) -> None:
+        """Aplica imutabilidade 409 e bloqueios de caso/chegada antes de mutações na bancada."""
+        codigo_ihq = exame["codigoInternoIhq"]
+        if caso["status"] in STATUS_FORA_DA_FILA:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"O caso de origem {caso['numeroInterno']} está em status {caso['status']} "
+                    "e não permite alterações na bancada de IHQ."
+                ),
+            )
+        if exame_imutavel(exame["status"]):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"O exame {codigo_ihq} está em status {exame['status']} "
+                    "e não pode mais ser alterado diretamente na bancada."
+                ),
+            )
+        if exame["status"] == "SOLICITADA":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Registre a chegada do exame {codigo_ihq} na bancada antes de operar rodadas.",
+            )
+
+    async def _validar_blocos(
+        self, caso_numero: str, blocos_informados: list[str]
+    ) -> list[str]:
+        """Valida que todos os blocos existem e estão ativos no caso de origem (BLOCO/CELL_BLOCK)."""
+        blocos_norm = list(
+            dict.fromkeys(
+                normalizar_codigo(codigo) for codigo in blocos_informados if str(codigo).strip()
+            )
+        )
+        if not blocos_norm:
+            raise HTTPException(
+                status_code=422, detail="Selecione ao menos um bloco ativo do caso de origem."
+            )
+        blocos_ativos = (await self.ihq.listar_blocos_ativos_por_casos([caso_numero])).get(
+            caso_numero, []
+        )
+        codigos_validos = {bloco["codigo"] for bloco in blocos_ativos}
+        invalidos = [codigo for codigo in blocos_norm if codigo not in codigos_validos]
+        if invalidos:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Bloco(s) inválido(s) ou indisponível(is) para o caso {caso_numero}: "
+                    f"{', '.join(invalidos)}."
+                ),
+            )
+        return blocos_norm
+
+    async def _validar_anticorpos_ativos(self, anticorpo_ids: list[int]) -> list[int]:
+        """Valida que todos os anticorpos existem no catálogo e estão ativos."""
+        ids_unicos = list(dict.fromkeys(int(item) for item in anticorpo_ids))
+        if not ids_unicos:
+            raise HTTPException(
+                status_code=422, detail="Selecione ao menos um anticorpo ativo do catálogo."
+            )
+        encontrados = await self.ihq.buscar_anticorpos_por_ids(ids_unicos)
+        ativos_por_id = {item["id"]: item for item in encontrados if item["ativo"]}
+        invalidos = [str(item_id) for item_id in ids_unicos if item_id not in ativos_por_id]
+        if invalidos:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Todos os anticorpos selecionados devem existir e estar ativos no catálogo "
+                    f"(IDs inválidos ou inativos: {', '.join(invalidos)})."
+                ),
+            )
+        return ids_unicos
+
+    async def _auditar_ihq(
+        self,
+        usuario: dict[str, Any],
+        ip: str | None,
+        acao: str,
+        recurso: str,
+        anterior: Any,
+        novo: Any,
+    ) -> None:
+        """Persiste auditoria `NEGOCIO_CLINICO` na mesma transação com rollback atômico em falha."""
+        responsavel = responsavel_autenticado(usuario)
+        try:
+            await registrar_auditoria(
+                db=self.session,
+                usuario=responsavel["login"],
+                categoria="NEGOCIO_CLINICO",
+                acao=acao,
+                recurso=recurso,
+                dados_anteriores=anterior,
+                dados_novos=novo,
+                ip_origem=ip,
+            )
+        except Exception:
+            await self.session.rollback()
+            raise
+
+    async def obter_bancada(self, codigo: str) -> dict[str, Any]:
+        """Retorna exame, resumo do caso, blocos disponíveis, catálogo ativo e rodadas."""
+        exame, caso = await self._carregar_exame_e_caso(codigo)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        blocos = (await self.ihq.listar_blocos_ativos_por_casos([numero_caso])).get(
+            numero_caso, []
+        )
+        catalogo_anticorpos = await self.ihq.listar_anticorpos(somente_ativos=True)
+        ocorrencia = await self.etapas.buscar_ocorrencia_ativa(
+            numero_caso, "IHQ", codigo_interno_ihq=codigo_ihq
+        )
+        editavel = (
+            not exame_imutavel(exame["status"])
+            and caso["status"] not in STATUS_FORA_DA_FILA
+            and exame["status"] != "SOLICITADA"
+        )
+        return {
+            "exame": exame,
+            "caso": {
+                "numeroInterno": caso["numeroInterno"],
+                "tipoExame": caso["tipoExame"],
+                "status": caso["status"],
+                "etapaAtual": caso.get("etapaAtual"),
+                "urgente": bool(caso.get("urgente")),
+                "procedimento": caso.get("procedimento") or "",
+                "quantidade": caso.get("quantidade") or 0,
+                "dataEntradaSap": caso["dataEntradaSap"],
+                "solicitacao": caso["solicitacao"],
+            },
+            "ocorrencia": ocorrencia,
+            "editavel": editavel,
+            "blocosDisponiveis": blocos,
+            "catalogoAnticorpos": catalogo_anticorpos,
+            "rodadas": exame.get("rodadas") or [],
+        }
+
+    async def criar_rodada(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Cria nova rodada interna `EM_EXECUCAO` validando blocos ativos e anticorpos ativos."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        blocos = await self._validar_blocos(numero_caso, entrada.get("blocosSelecionados") or [])
+        anticorpo_ids = await self._validar_anticorpos_ativos(entrada.get("anticorpoIds") or [])
+
+        rodadas_atuais = await self.ihq.listar_rodadas(codigo_ihq)
+        proximo_numero = max((r["numeroRodada"] for r in rodadas_atuais), default=0) + 1
+        responsavel = responsavel_autenticado(usuario)
+        agora = agora_iso()
+        observacao = (
+            str(entrada["observacao"]).strip() or None
+            if entrada.get("observacao") is not None
+            else None
+        )
+
+        rodada = await self.ihq.criar_rodada_interna(
+            codigo_interno_ihq=codigo_ihq,
+            numero_rodada=proximo_numero,
+            blocos_selecionados=blocos,
+            anticorpo_ids=anticorpo_ids,
+            responsavel=responsavel,
+            agora=agora,
+            observacao=observacao,
+        )
+        todas_rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+        novo_status = derivar_status_exame(
+            exame["status"], todas_rodadas, chegada_registrada=True
+        )
+        await self.ihq.sincronizar_resumo_exame(
+            codigo_ihq,
+            anticorpos=resumo_anticorpos_rodadas(todas_rodadas),
+            novo_status=novo_status,
+        )
+
+        nomes_anticorpos = ", ".join(item["nome"] for item in rodada["anticorpos"])
+        await self.casos.adicionar_historico(
+            numero_caso,
+            _evento_historico(
+                responsavel,
+                "IHQ_RODADA_CRIADA",
+                f"Rodada {rodada['numeroRodada']} da IHQ {codigo_ihq} iniciada",
+                f"Blocos: {', '.join(blocos)} · Anticorpos: {nomes_anticorpos}.",
+                setor=SETOR_IHQ,
+                ocorrido_em=agora,
+            ),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_RODADA_CRIADA",
+            f"rodada_ihq:{rodada['id']}",
+            None,
+            rodada,
+        )
+        return {
+            "rodada": await self.ihq.buscar_rodada(rodada["id"]) or rodada,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def atualizar_rodada(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Edita rodada interna `EM_EXECUCAO`, aplicando soft delete em anticorpos removidos."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        rodada_id = int(entrada["rodadaId"])
+        anterior = await self.ihq.buscar_rodada(rodada_id)
+        if anterior is None or anterior["codigoInternoIhq"] != codigo_ihq:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Rodada {rodada_id} não encontrada para o exame {codigo_ihq}.",
+            )
+        if anterior["status"] != "EM_EXECUCAO":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A rodada {anterior['numeroRodada']} está em status {anterior['status']} "
+                    "e permanece somente leitura."
+                ),
+            )
+        if anterior["viaExecucao"] != "INTERNA":
+            raise HTTPException(
+                status_code=409,
+                detail="Somente rodadas internas em execução podem ser editadas por esta operação.",
+            )
+
+        blocos_validos: list[str] | None = None
+        if entrada.get("blocosSelecionados") is not None:
+            blocos_validos = await self._validar_blocos(numero_caso, entrada["blocosSelecionados"])
+
+        remover_ids = [int(item) for item in (entrada.get("removerAnticorpoIds") or [])]
+        remover_set = set(remover_ids)
+        anticorpos_entrada = entrada.get("anticorpos")
+        if anticorpos_entrada is not None:
+            vistos: set[int] = set()
+            ids_finais: list[int] = []
+            for item in anticorpos_entrada:
+                aid = int(item["anticorpoId"])
+                if aid in vistos:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"O anticorpo {aid} foi informado em duplicidade na rodada.",
+                    )
+                vistos.add(aid)
+                if aid not in remover_set:
+                    ids_finais.append(aid)
+            if not ids_finais:
+                raise HTTPException(
+                    status_code=422,
+                    detail="A rodada deve manter ao menos um anticorpo ativo.",
+                )
+            existentes_ids = {item["anticorpoId"] for item in anterior["anticorpos"]}
+            novos_ids = [aid for aid in ids_finais if aid not in existentes_ids]
+            if novos_ids:
+                await self._validar_anticorpos_ativos(novos_ids)
+        elif remover_set:
+            restantes = [
+                item["anticorpoId"]
+                for item in anterior["anticorpos"]
+                if item["anticorpoId"] not in remover_set
+            ]
+            if not restantes:
+                raise HTTPException(
+                    status_code=422,
+                    detail="A rodada deve manter ao menos um anticorpo ativo.",
+                )
+
+        atualizar_obs = "observacao" in entrada and entrada["observacao"] is not None
+        observacao = (
+            str(entrada["observacao"]).strip() or None
+            if atualizar_obs
+            else None
+        )
+        agora = agora_iso()
+        atualizada = await self.ihq.atualizar_rodada_interna(
+            rodada_id=rodada_id,
+            blocos_selecionados=blocos_validos,
+            observacao=observacao,
+            atualizar_observacao=atualizar_obs,
+            anticorpos=anticorpos_entrada,
+            remover_anticorpo_ids=remover_ids,
+            agora=agora,
+        )
+        if atualizada is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A rodada {anterior['numeroRodada']} não está mais em execução.",
+            )
+
+        todas_rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+        await self.ihq.sincronizar_resumo_exame(
+            codigo_ihq,
+            anticorpos=resumo_anticorpos_rodadas(todas_rodadas),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_RODADA_ATUALIZADA",
+            f"rodada_ihq:{rodada_id}",
+            anterior,
+            atualizada,
+        )
+        return {
+            "rodada": await self.ihq.buscar_rodada(rodada_id) or atualizada,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def concluir_rodada(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Fecha rodada interna exigindo >=1 EXECUTADO e nenhum SOLICITADO/PENDENTE."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        rodada_id = int(entrada["rodadaId"])
+        anterior = await self.ihq.buscar_rodada(rodada_id)
+        if anterior is None or anterior["codigoInternoIhq"] != codigo_ihq:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Rodada {rodada_id} não encontrada para o exame {codigo_ihq}.",
+            )
+        if anterior["status"] != "EM_EXECUCAO":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A rodada {anterior['numeroRodada']} está em status {anterior['status']} "
+                    "e não pode ser concluída."
+                ),
+            )
+
+        anticorpos = anterior["anticorpos"]
+        pendentes = [
+            item["nome"]
+            for item in anticorpos
+            if item["status"] in STATUS_ANTICORPO_PENDENTES_CONCLUSAO
+        ]
+        if pendentes:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Existem anticorpos pendentes na rodada {anterior['numeroRodada']}: "
+                    f"{', '.join(pendentes)}."
+                ),
+            )
+        executados = [item for item in anticorpos if item["status"] == "EXECUTADO"]
+        if not executados:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"A rodada {anterior['numeroRodada']} exige ao menos um anticorpo "
+                    "com status EXECUTADO para ser concluída."
+                ),
+            )
+
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+        atualizar_obs = "observacao" in entrada and entrada["observacao"] is not None
+        observacao = str(entrada["observacao"]).strip() or None if atualizar_obs else None
+
+        concluida = await self.ihq.concluir_rodada(
+            rodada_id=rodada_id,
+            agora=agora,
+            observacao=observacao,
+            atualizar_observacao=atualizar_obs,
+        )
+        if concluida is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A rodada {anterior['numeroRodada']} já foi encerrada.",
+            )
+
+        todas_rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+        novo_status = derivar_status_exame(
+            exame["status"], todas_rodadas, chegada_registrada=True
+        )
+        await self.ihq.sincronizar_resumo_exame(
+            codigo_ihq,
+            anticorpos=resumo_anticorpos_rodadas(todas_rodadas),
+            novo_status=novo_status,
+        )
+
+        await self.casos.adicionar_historico(
+            numero_caso,
+            _evento_historico(
+                responsavel,
+                "IHQ_RODADA_CONCLUIDA",
+                f"Rodada {concluida['numeroRodada']} da IHQ {codigo_ihq} concluída",
+                f"Anticorpos executados: {', '.join(item['nome'] for item in executados)}.",
+                setor=SETOR_IHQ,
+                ocorrido_em=agora,
+            ),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_RODADA_CONCLUIDA",
+            f"rodada_ihq:{rodada_id}",
+            anterior,
+            concluida,
+        )
+        return {
+            "rodada": await self.ihq.buscar_rodada(rodada_id) or concluida,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def concluir_exame(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Conclui tecnicamente a IHQ -> RETORNADA_MICROSCOPIA sem alterar `ApCaso.status`."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+        abertas = [r for r in rodadas if r["status"] in STATUS_RODADA_ABERTAS]
+        if abertas:
+            numeros = ", ".join(str(r["numeroRodada"]) for r in abertas)
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Conclua ou encerre as rodadas em aberto antes de concluir tecnicamente "
+                    f"a IHQ (rodada(s): {numeros})."
+                ),
+            )
+        concluidas = [r for r in rodadas if r["status"] == "CONCLUIDA"]
+        if not concluidas:
+            raise HTTPException(
+                status_code=422,
+                detail="É necessário concluir ao menos uma rodada antes de encerrar tecnicamente a IHQ.",
+            )
+
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+        status_anterior = exame["status"]
+        obs_informada = entrada.get("observacaoTecnica")
+        obs_tecnica = (
+            str(obs_informada).strip() or None
+            if obs_informada is not None
+            else exame.get("observacaoTecnica")
+        )
+
+        await self.ihq.sincronizar_resumo_exame(
+            codigo_ihq, anticorpos=resumo_anticorpos_rodadas(rodadas)
+        )
+        exame_concluido = await self.ihq.atualizar_status_exame(
+            codigo_ihq,
+            "RETORNADA_MICROSCOPIA",
+            status_esperado=status_anterior,
+            concluida_tecnicamente_em=agora,
+            observacao_tecnica=obs_tecnica,
+            atualizar_conclusao=True,
+        )
+        if exame_concluido is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"O exame {codigo_ihq} foi alterado concorrentemente e não pôde ser concluído.",
+            )
+
+        ocorrencia_anterior = await self.etapas.buscar_ocorrencia_ativa(
+            numero_caso, "IHQ", codigo_interno_ihq=codigo_ihq
+        )
+        ocorrencia_fechada = ocorrencia_anterior
+        if ocorrencia_anterior is not None:
+            if ocorrencia_anterior["status"] == "PENDENTE":
+                iniciada = await self.etapas.iniciar_ocorrencia(
+                    ocorrencia_anterior["id"], responsavel, agora
+                )
+                ocorrencia_fechada = iniciada or ocorrencia_anterior
+            fechada = await self.etapas.concluir_ocorrencia(
+                ocorrencia_fechada["id"], responsavel, agora
+            )
+            ocorrencia_fechada = fechada or ocorrencia_fechada
+
+        # Preserva `ApCaso.status` e `etapaAtual` (independência do HP).
+        await self.casos.adicionar_historico(
+            numero_caso,
+            _evento_historico(
+                responsavel,
+                "IHQ_CONCLUIDA",
+                f"IHQ {codigo_ihq} concluída tecnicamente",
+                obs_tecnica
+                or f"{len(concluidas)} rodada(s) concluída(s); retornada à Microscopia.",
+                setor=SETOR_IHQ,
+                ocorrido_em=agora,
+            ),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_CONCLUIDA",
+            f"exame_ihq:{codigo_ihq}",
+            {
+                "status": status_anterior,
+                "observacaoTecnica": exame.get("observacaoTecnica"),
+                "ocorrencia": ocorrencia_anterior,
+            },
+            {
+                "status": "RETORNADA_MICROSCOPIA",
+                "concluidaTecnicamenteEm": agora,
+                "observacaoTecnica": obs_tecnica,
+                "ocorrencia": ocorrencia_fechada,
+            },
+        )
+        return {
+            "exame": await self.ihq.buscar_exame(codigo_ihq) or exame_concluido,
+            "ocorrencia": ocorrencia_fechada,
+            "bancada": await self.obter_bancada(codigo_ihq),
         }

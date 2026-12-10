@@ -962,3 +962,79 @@ export interface ResultadoChegadaIhq {
   assumidoPor?: Responsavel | null;
   caso: CasoAp;
 }
+
+export interface BlocoDisponivelIhq {
+  codigo: string;
+  casoNumero: string;
+  codigoAmostra: string | null;
+  tipoItem: 'BLOCO' | 'CELL_BLOCK';
+  rotulo: string;
+  origem: OrigemItemMaterial;
+  status: StatusItemMaterial;
+  descricao: string | null;
+  criadoEm: string | null;
+}
+
+export interface AnticorpoCatalogo {
+  id: number;
+  nome: string;
+  sigla: string | null;
+  descricao: string | null;
+  disponivelInternamentePadrao: boolean;
+  ativo: boolean;
+}
+
+/** Dados da tela da bancada da IHQ (`GET /api/ap/ihq/bancada?codigo=`). */
+export interface BancadaIhq {
+  exame: ExameIhq;
+  caso: BancadaMacroscopia['caso'];
+  ocorrencia: CasoEtapa | null;
+  editavel: boolean;
+  blocosDisponiveis: BlocoDisponivelIhq[];
+  catalogoAnticorpos: AnticorpoCatalogo[];
+  rodadas: RodadaIhqResumo[];
+}
+
+export interface CriarRodadaIhqInput {
+  codigoInternoIhq: string;
+  blocosSelecionados: string[];
+  anticorpoIds: number[];
+  observacao?: string | null;
+}
+
+export interface AnticorpoRodadaEdicaoInput {
+  anticorpoId: number;
+  status: AnticorpoRodadaResumo['status'];
+  observacaoTecnica?: string | null;
+}
+
+export interface AtualizarRodadaIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  blocosSelecionados?: string[];
+  observacao?: string | null;
+  anticorpos?: AnticorpoRodadaEdicaoInput[];
+  removerAnticorpoIds?: number[];
+}
+
+export interface ConcluirRodadaIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  observacao?: string | null;
+}
+
+export interface ConcluirExameIhqInput {
+  codigoInternoIhq: string;
+  observacaoTecnica?: string | null;
+}
+
+export interface ResultadoRodadaIhq {
+  rodada: RodadaIhqResumo;
+  bancada: BancadaIhq;
+}
+
+export interface ResultadoConclusaoIhq {
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  bancada: BancadaIhq;
+}

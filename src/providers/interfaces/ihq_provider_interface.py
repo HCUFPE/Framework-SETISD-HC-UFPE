@@ -67,6 +67,59 @@ class IhqProviderInterface(ABC):
         """Lista exames IHQ vinculados a um código de solicitação AGHU."""
 
     @abstractmethod
+    async def buscar_rodada(self, rodada_id: int) -> dict[str, Any] | None:
+        """Retorna uma rodada específica com seus anticorpos ativos."""
+
+    @abstractmethod
+    async def criar_rodada_interna(
+        self,
+        *,
+        codigo_interno_ihq: str,
+        numero_rodada: int,
+        blocos_selecionados: Sequence[str],
+        anticorpo_ids: Sequence[int],
+        responsavel: dict[str, str],
+        agora: str,
+        observacao: str | None = None,
+    ) -> dict[str, Any]:
+        """Cria rodada interna em `EM_EXECUCAO` e seus anticorpos com `disponibilidade_verificada = 'INTERNO'`."""
+
+    @abstractmethod
+    async def atualizar_rodada_interna(
+        self,
+        *,
+        rodada_id: int,
+        blocos_selecionados: Sequence[str] | None,
+        observacao: str | None,
+        atualizar_observacao: bool,
+        anticorpos: Sequence[dict[str, Any]] | None,
+        remover_anticorpo_ids: Sequence[int],
+        agora: str,
+    ) -> dict[str, Any] | None:
+        """Edita rodada em `EM_EXECUCAO`, removendo anticorpos apenas logicamente via `removido_em`."""
+
+    @abstractmethod
+    async def concluir_rodada(
+        self,
+        *,
+        rodada_id: int,
+        agora: str,
+        observacao: str | None = None,
+        atualizar_observacao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Fecha rodada em `EM_EXECUCAO` como `CONCLUIDA` de forma condicional."""
+
+    @abstractmethod
+    async def sincronizar_resumo_exame(
+        self,
+        codigo_interno_ihq: str,
+        *,
+        anticorpos: Sequence[str],
+        novo_status: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Sincroniza o resumo de anticorpos (e opcionalmente o status derivado) em `ap_exames_ihq`."""
+
+    @abstractmethod
     async def atualizar_status_exame(
         self,
         codigo_interno_ihq: str,

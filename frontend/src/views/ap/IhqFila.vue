@@ -161,10 +161,10 @@
               size="sm"
               variant="secondary"
               class="whitespace-nowrap"
-              :aria-label="`Ver caso ${item.casoNumero} do exame ${item.codigoInternoIhq}`"
-              @click="router.push(rotaDoCaso(item.casoNumero, { aba: 'ihq' }))"
+              :aria-label="`Abrir a bancada do exame ${item.codigoInternoIhq}`"
+              @click="router.push(`/ihq/${item.codigoInternoIhq}`)"
             >
-              Ver caso
+              Abrir
             </Button>
           </template>
         </DataTable>
@@ -256,6 +256,7 @@ async function assumir(valor: string): Promise<void> {
       );
     }
     codigo.value = '';
+    await router.push(`/ihq/${codigoIhq}`);
   } catch (erro) {
     erroLeitura.value = mensagemDeErro(erro);
   } finally {

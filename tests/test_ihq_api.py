@@ -31,6 +31,10 @@ from tests.test_reception_api import receber, token
 DOCUMENTOS = "/api/ap/documentos"
 FILA_IHQ = "/api/ap/ihq/fila"
 CHEGADAS_IHQ = "/api/ap/ihq/chegadas"
+BANCADA_IHQ = "/api/ap/ihq/bancada"
+RODADAS_IHQ = "/api/ap/ihq/rodadas"
+CONCLUSAO_RODADA_IHQ = "/api/ap/ihq/rodadas/conclusao"
+CONCLUSAO_IHQ = "/api/ap/ihq/conclusao"
 
 
 # --- 1. Máquina de estados e helper de IHQ -----------------------------------------
@@ -926,4 +930,502 @@ def test_chegada_ihq_reverte_transacao_quando_auditoria_falha(client, monkeypatc
     assert all(
         json.loads(linha[0]).get("evento") != "ETAPA_RECEBIDA" for linha in historico
     )
+
+
+# --- 8. Bancada, rodadas internas, conclusão técnica e fluxo E2E HP + IHQ (IHQ-0003)
+
+
+def test_bancada_rodadas_multiplas_remocao_logica_e_imutabilidade_rodada_concluida(demo_client):
+    cabecalho = token(demo_client, "ihq")
+    resp_bancada = demo_client.get(BANCADA_IHQ, headers=cabecalho, params={"codigo": "IH-0003/26"})
+    assert resp_bancada.status_code == 200, resp_bancada.text
+    bancada = resp_bancada.json()
+    assert bancada["editavel"] is True
+    assert bancada["caso"]["numeroInterno"] == "HP-0007/26"
+    assert [b["codigo"] for b in bancada["blocosDisponiveis"]] == ["HP-0007/26-A", "HP-0007/26-B"]
+    assert len(bancada["catalogoAnticorpos"]) == 17
+    assert len(bancada["rodadas"]) == 1
+
+    rodada_1 = bancada["rodadas"][0]
+    rodada_1_id = rodada_1["id"]
+    cat_por_nome = {a["nome"]: a["id"] for a in bancada["catalogoAnticorpos"]}
+
+    # Tentar concluir rodada 1 com anticorpos ainda SOLICITADO responde 422.
+    assert (
+        demo_client.post(
+            CONCLUSAO_RODADA_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada_1_id},
+        ).status_code
+        == 422
+    )
+
+    # Edita rodada 1: executa CD20 e CD3, acrescenta CD30 EXECUTADO com nota técnica e remove Ki-67 logicamente.
+    edicao = demo_client.put(
+        RODADAS_IHQ,
+        headers=cabecalho,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada_1_id,
+            "blocosSelecionados": ["HP-0007/26-B"],
+            "observacao": "Bateria inicial concluída internamente",
+            "anticorpos": [
+                {
+                    "anticorpoId": cat_por_nome["CD20"],
+                    "status": "EXECUTADO",
+                    "observacaoTecnica": "Controle adequado",
+                },
+                {
+                    "anticorpoId": cat_por_nome["CD3"],
+                    "status": "EXECUTADO",
+                    "observacaoTecnica": "Controle adequado",
+                },
+                {
+                    "anticorpoId": cat_por_nome["CD30"],
+                    "status": "EXECUTADO",
+                    "observacaoTecnica": "Lâmina sem artefatos",
+                },
+            ],
+        },
+    )
+    assert edicao.status_code == 200, edicao.text
+    rodada_editada = edicao.json()["rodada"]
+    assert [a["nome"] for a in rodada_editada["anticorpos"]] == ["CD20", "CD3", "CD30"]
+
+    # Remoção lógica: Ki-67 permanece na tabela com `removido_em` preenchido (sem DELETE físico).
+    banco = demo_client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        removido = conexao.execute(
+            "SELECT removido_em FROM ap_rodadas_ihq_anticorpos "
+            "WHERE rodada_ihq_id = ? AND anticorpo_id = ?",
+            (rodada_1_id, cat_por_nome["Ki-67"]),
+        ).fetchone()
+    assert removido is not None and removido[0] is not None
+
+    # Conclui Rodada 1 -> CONCLUIDA, resumo sincronizado e somente leitura (409 se editada).
+    fechamento_r1 = demo_client.post(
+        CONCLUSAO_RODADA_IHQ,
+        headers=cabecalho,
+        json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada_1_id},
+    )
+    assert fechamento_r1.status_code == 200, fechamento_r1.text
+    assert fechamento_r1.json()["rodada"]["status"] == "CONCLUIDA"
+    assert fechamento_r1.json()["bancada"]["exame"]["anticorpos"] == ["CD20", "CD3", "CD30"]
+
+    assert (
+        demo_client.put(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "rodadaId": rodada_1_id,
+                "observacao": "Tentativa após conclusão",
+            },
+        ).status_code
+        == 409
+    )
+
+    # Cria Rodada 2 sob o mesmo código IH-0003/26.
+    criacao_r2 = demo_client.post(
+        RODADAS_IHQ,
+        headers=cabecalho,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "blocosSelecionados": ["HP-0007/26-A"],
+            "anticorpoIds": [cat_por_nome["Ki-67"]],
+            "observacao": "Segunda bateria em bloco A",
+        },
+    )
+    assert criacao_r2.status_code == 201, criacao_r2.text
+    r2 = criacao_r2.json()["rodada"]
+    assert r2["codigoInternoIhq"] == "IH-0003/26"
+    assert r2["numeroRodada"] == 2
+    assert r2["viaExecucao"] == "INTERNA"
+    assert r2["status"] == "EM_EXECUCAO"
+    assert r2["anticorpos"][0]["disponibilidadeVerificada"] == "INTERNO"
+    assert [r["numeroRodada"] for r in criacao_r2.json()["bancada"]["rodadas"]] == [1, 2]
+
+
+def test_validacoes_422_409_e_permissoes_de_rodadas_e_conclusao_tecnica(demo_client):
+    cabecalho = token(demo_client, "ihq")
+    bancada = demo_client.get(BANCADA_IHQ, headers=cabecalho, params={"codigo": "IH-0003/26"}).json()
+    cat_por_nome = {a["nome"]: a["id"] for a in bancada["catalogoAnticorpos"]}
+    rodada_1_id = bancada["rodadas"][0]["id"]
+
+    # Bloco inexistente no caso de origem -> 422.
+    assert (
+        demo_client.post(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "blocosSelecionados": ["HP-0007/26-Z"],
+                "anticorpoIds": [cat_por_nome["CD20"]],
+            },
+        ).status_code
+        == 422
+    )
+
+    # Anticorpo inexistente -> 422.
+    assert (
+        demo_client.post(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "blocosSelecionados": ["HP-0007/26-A"],
+                "anticorpoIds": [99999],
+            },
+        ).status_code
+        == 422
+    )
+
+    # Conclusão da IHQ com rodada ainda EM_EXECUCAO -> 422.
+    assert (
+        demo_client.post(
+            CONCLUSAO_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26"},
+        ).status_code
+        == 422
+    )
+
+    # Rodada sem nenhum anticorpo EXECUTADO (todos CANCELADO) -> 422.
+    assert (
+        demo_client.put(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "rodadaId": rodada_1_id,
+                "anticorpos": [
+                    {"anticorpoId": cat_por_nome["CD20"], "status": "CANCELADO"},
+                ],
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        demo_client.post(
+            CONCLUSAO_RODADA_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada_1_id},
+        ).status_code
+        == 422
+    )
+
+    # Perfis sem `ihq:concluir` recebem 403; sem token recebe 401.
+    assert demo_client.post(CONCLUSAO_IHQ, json={"codigoInternoIhq": "IH-0003/26"}).status_code == 401
+    for negado in ("recepcionista", "macroscopia", "processamento", "residente", "patologista", "admin"):
+        assert (
+            demo_client.post(
+                CONCLUSAO_IHQ,
+                headers=token(demo_client, negado),
+                json={"codigoInternoIhq": "IH-0003/26"},
+            ).status_code
+            == 403
+        )
+
+    # Executa CD20, conclui Rodada 1 e conclui tecnicamente IH-0003/26 -> imutável (409).
+    demo_client.put(
+        RODADAS_IHQ,
+        headers=cabecalho,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada_1_id,
+            "anticorpos": [{"anticorpoId": cat_por_nome["CD20"], "status": "EXECUTADO"}],
+        },
+    )
+    assert (
+        demo_client.post(
+            CONCLUSAO_RODADA_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada_1_id},
+        ).status_code
+        == 200
+    )
+    conclusao = demo_client.post(
+        CONCLUSAO_IHQ,
+        headers=cabecalho,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "observacaoTecnica": "Controles internos adequados.",
+        },
+    )
+    assert conclusao.status_code == 200, conclusao.text
+    assert conclusao.json()["exame"]["status"] == "RETORNADA_MICROSCOPIA"
+    assert conclusao.json()["ocorrencia"]["status"] == "CONCLUIDA"
+
+    # Após RETORNADA_MICROSCOPIA, qualquer mutação direta responde 409.
+    assert (
+        demo_client.post(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "blocosSelecionados": ["HP-0007/26-A"],
+                "anticorpoIds": [cat_por_nome["CD3"]],
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        demo_client.post(
+            CONCLUSAO_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26"},
+        ).status_code
+        == 409
+    )
+    assert (
+        demo_client.post(
+            CHEGADAS_IHQ,
+            headers=cabecalho,
+            json={"codigo": "IH-0003/26"},
+        ).status_code
+        == 409
+    )
+
+
+def test_conclusao_tecnica_ihq_reverte_atomicamente_quando_auditoria_falha(demo_client, monkeypatch):
+    cabecalho = token(demo_client, "ihq")
+    bancada = demo_client.get(BANCADA_IHQ, headers=cabecalho, params={"codigo": "IH-0003/26"}).json()
+    cat_por_nome = {a["nome"]: a["id"] for a in bancada["catalogoAnticorpos"]}
+    rodada_1_id = bancada["rodadas"][0]["id"]
+
+    assert (
+        demo_client.put(
+            RODADAS_IHQ,
+            headers=cabecalho,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "rodadaId": rodada_1_id,
+                "anticorpos": [{"anticorpoId": cat_por_nome["CD20"], "status": "EXECUTADO"}],
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        demo_client.post(
+            CONCLUSAO_RODADA_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada_1_id},
+        ).status_code
+        == 200
+    )
+
+    async def falhar(*args, **kwargs):
+        raise RuntimeError("Falha simulada na auditoria de conclusão IHQ")
+
+    monkeypatch.setattr("src.controllers.ihq_controller.registrar_auditoria", falhar)
+    with pytest.raises(RuntimeError, match="Falha simulada na auditoria de conclusão IHQ"):
+        demo_client.post(
+            CONCLUSAO_IHQ,
+            headers=cabecalho,
+            json={"codigoInternoIhq": "IH-0003/26", "observacaoTecnica": "Deve sofrer rollback"},
+        )
+
+    banco = demo_client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        exame_row = conexao.execute(
+            "SELECT status, concluida_tecnicamente_em, observacao_tecnica "
+            "FROM ap_exames_ihq WHERE codigo_interno = 'IH-0003/26'"
+        ).fetchone()
+        etapa_row = conexao.execute(
+            "SELECT status FROM ap_casos_etapa "
+            "WHERE caso_numero = 'HP-0007/26' AND codigo_interno_ihq = 'IH-0003/26'"
+        ).fetchone()
+        eventos_conclusao = [
+            json.loads(linha[0])
+            for linha in conexao.execute(
+                "SELECT payload FROM ap_historico_caso WHERE caso_numero = 'HP-0007/26'"
+            ).fetchall()
+            if json.loads(linha[0]).get("evento") == "IHQ_CONCLUIDA"
+        ]
+    assert exame_row == ("EM_EXECUCAO_INTERNA", None, None)
+    assert etapa_row == ("EM_ANDAMENTO",)
+    assert eventos_conclusao == []
+
+
+def test_fluxo_ponta_a_ponta_hp_e_ihq_na_mesma_solicitacao_em_paralelo(client):
+    """Recepção -> Macroscopia -> Processamento -> Microscopia em paralelo com toda a bancada de IHQ."""
+    # 1. Recepção: recebe 7712385:HP e vincula 7712385:IHQ da mesma solicitação AGHU.
+    hp = receber(client, "7712385:HP")
+    numero_hp = hp["numeroInterno"]
+    ihq = _vincular_ihq(client, "7712385:IHQ", numero_hp, divergencia=False)
+    codigo_ihq = ihq["codigoInternoIhq"]
+
+    # 2. Macroscopia: assume HP, cria cassete e conclui.
+    cab_macro = token(client, "macroscopia")
+    assert (
+        client.post("/api/ap/macroscopia/chegadas", headers=cab_macro, json={"codigo": numero_hp}).status_code
+        == 200
+    )
+    cassete_resp = client.post(
+        "/api/ap/macroscopia/cassetes",
+        headers=cab_macro,
+        json={"numeroInterno": numero_hp, "codigoAmostra": numero_hp},
+    )
+    assert cassete_resp.status_code == 200, cassete_resp.text
+    cassete = cassete_resp.json()["cassetes"][0]
+    codigo_bloco = cassete["codigo"]
+    assert (
+        client.put(
+            "/api/ap/macroscopia/cassetes",
+            headers=cab_macro,
+            json={
+                "numeroInterno": numero_hp,
+                "codigo": codigo_bloco,
+                "rotulo": cassete["rotulo"],
+                "quantidadeFragmentos": 1,
+            },
+        ).status_code
+        == 200
+    )
+    conclusao_macro = client.post(
+        "/api/ap/macroscopia/conclusao",
+        headers=cab_macro,
+        json={
+            "numeroInterno": numero_hp,
+            "versao": 0,
+            "tipoMaterial": "Mama esquerda",
+            "sobraEmFixador": False,
+            "rotaProcessamento": "HISTOTECNICO",
+            "textoLaudo": f"{numero_hp} — Fragmento de core biopsy de mama esquerda incluído no cassete A.",
+            "descricoesAmostras": [
+                {"codigoAmostra": numero_hp, "texto": "Fragmento filiforme de mama esquerda."}
+            ],
+        },
+    )
+    assert conclusao_macro.status_code == 200, conclusao_macro.text
+
+    # 3. Processamento: assume HP, gera lâminas sugeridas e conclui -> encaminha à Microscopia.
+    cab_proc = token(client, "processamento")
+    assert (
+        client.post("/api/ap/processamento/chegadas", headers=cab_proc, json={"codigo": numero_hp}).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/ap/processamento/laminas/sugeridas",
+            headers=cab_proc,
+            json={"numeroInterno": numero_hp},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/ap/processamento/conclusao",
+            headers=cab_proc,
+            json={"numeroInterno": numero_hp},
+        ).status_code
+        == 200
+    )
+
+    # Confirma que o HP entrou na fila da Microscopia.
+    cab_res = token(client, "residente")
+    fila_micro_antes = client.get("/api/ap/microscopia/fila", headers=cab_res).json()
+    assert numero_hp in [item["numeroInterno"] for item in fila_micro_antes]
+
+    # 4. IHQ em paralelo: fila -> chegada -> rodada interna -> edição -> conclusão de rodada -> conclusão técnica.
+    cab_ihq = token(client, "ihq")
+    fila_ihq = client.get(FILA_IHQ, headers=cab_ihq).json()
+    assert len(fila_ihq) == 1
+    assert fila_ihq[0]["codigoInternoIhq"] == codigo_ihq
+    assert fila_ihq[0]["possuiBlocos"] is True
+    assert fila_ihq[0]["quantidadeBlocos"] == 1
+
+    chegada_ihq = client.post(CHEGADAS_IHQ, headers=cab_ihq, json={"codigo": codigo_ihq})
+    assert chegada_ihq.status_code == 200 and chegada_ihq.json()["registrada"] is True
+
+    # Mesmo durante a IHQ, o HP permanece na fila da Microscopia sem alteração de status.
+    fila_micro_durante = client.get("/api/ap/microscopia/fila", headers=cab_res).json()
+    assert numero_hp in [item["numeroInterno"] for item in fila_micro_durante]
+
+    bancada = client.get(BANCADA_IHQ, headers=cab_ihq, params={"codigo": codigo_ihq}).json()
+    cat = {a["nome"]: a["id"] for a in bancada["catalogoAnticorpos"]}
+
+    rodada = client.post(
+        RODADAS_IHQ,
+        headers=cab_ihq,
+        json={
+            "codigoInternoIhq": codigo_ihq,
+            "blocosSelecionados": [codigo_bloco],
+            "anticorpoIds": [cat["RE"], cat["RP"], cat["Ki-67"]],
+            "observacao": "Painel prognóstico de mama",
+        },
+    )
+    assert rodada.status_code == 201, rodada.text
+    rodada_id = rodada.json()["rodada"]["id"]
+
+    assert (
+        client.put(
+            RODADAS_IHQ,
+            headers=cab_ihq,
+            json={
+                "codigoInternoIhq": codigo_ihq,
+                "rodadaId": rodada_id,
+                "anticorpos": [
+                    {"anticorpoId": cat["RE"], "status": "EXECUTADO", "observacaoTecnica": "Controle adequado"},
+                    {"anticorpoId": cat["RP"], "status": "EXECUTADO", "observacaoTecnica": "Controle adequado"},
+                    {"anticorpoId": cat["Ki-67"], "status": "EXECUTADO", "observacaoTecnica": "Controle adequado"},
+                ],
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            CONCLUSAO_RODADA_IHQ,
+            headers=cab_ihq,
+            json={"codigoInternoIhq": codigo_ihq, "rodadaId": rodada_id},
+        ).status_code
+        == 200
+    )
+
+    conclusao_ihq = client.post(
+        CONCLUSAO_IHQ,
+        headers=cab_ihq,
+        json={
+            "codigoInternoIhq": codigo_ihq,
+            "observacaoTecnica": "Reações internas concluídas com controles positivos adequados.",
+        },
+    )
+    assert conclusao_ihq.status_code == 200, conclusao_ihq.text
+    assert conclusao_ihq.json()["exame"]["status"] == "RETORNADA_MICROSCOPIA"
+    assert conclusao_ihq.json()["ocorrencia"]["status"] == "CONCLUIDA"
+
+    # A IHQ sai da fila ativa do setor, mas o HP continua intacto na fila da Microscopia!
+    assert client.get(FILA_IHQ, headers=cab_ihq).json() == []
+    fila_micro_depois = client.get("/api/ap/microscopia/fila", headers=cab_res).json()
+    assert numero_hp in [item["numeroInterno"] for item in fila_micro_depois]
+
+    detalhe = client.get(f"/api/ap/casos/{numero_hp}", headers=cab_res).json()
+    assert detalhe["status"] == "EM_MICROSCOPIA"
+    assert detalhe["etapaAtual"] == "MICROSCOPIA"
+    [ihq_detalhe] = detalhe["ihqs"]
+    assert ihq_detalhe["status"] == "RETORNADA_MICROSCOPIA"
+    assert ihq_detalhe["observacaoTecnica"] == "Reações internas concluídas com controles positivos adequados."
+    assert ihq_detalhe["anticorpos"] == ["RE", "RP", "Ki-67"]
+    assert len(ihq_detalhe["rodadas"]) == 1 and ihq_detalhe["rodadas"][0]["status"] == "CONCLUIDA"
+
+    eventos_caso = {ev["evento"] for ev in detalhe["historico"]}
+    assert {"ETAPA_RECEBIDA", "IHQ_RODADA_CRIADA", "IHQ_RODADA_CONCLUIDA", "IHQ_CONCLUIDA"} <= eventos_caso
+
+    banco = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        acoes_auditadas = {
+            linha[0]
+            for linha in conexao.execute(
+                "SELECT acao FROM audit_logs WHERE categoria = 'NEGOCIO_CLINICO'"
+            ).fetchall()
+        }
+    assert {
+        "IHQ_CHEGADA_REGISTRADA",
+        "IHQ_RODADA_CRIADA",
+        "IHQ_RODADA_ATUALIZADA",
+        "IHQ_RODADA_CONCLUIDA",
+        "IHQ_CONCLUIDA",
+    } <= acoes_auditadas
+
 

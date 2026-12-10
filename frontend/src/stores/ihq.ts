@@ -2,10 +2,21 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useResponsavel } from '../composables/useResponsavel';
 import { ihqService } from '../services/ap';
-import type { ItemFilaIhq, ResultadoChegadaIhq, SituacaoFilaIhq } from '../types/ap';
+import type {
+  AtualizarRodadaIhqInput,
+  BancadaIhq,
+  ConcluirExameIhqInput,
+  ConcluirRodadaIhqInput,
+  CriarRodadaIhqInput,
+  ItemFilaIhq,
+  ResultadoChegadaIhq,
+  ResultadoConclusaoIhq,
+  ResultadoRodadaIhq,
+  SituacaoFilaIhq,
+} from '../types/ap';
 
 /**
- * Fila e chegada da bancada de Imuno-histoquímica (IHQ).
+ * Fila, chegada e bancada de Imuno-histoquímica (IHQ).
  */
 export const useIhqStore = defineStore('ihq', () => {
   const responsavel = useResponsavel();
@@ -36,6 +47,37 @@ export const useIhqStore = defineStore('ihq', () => {
     return resultado;
   }
 
+  const bancada = ref<BancadaIhq | null>(null);
+
+  async function abrirBancada(codigoInternoIhq: string): Promise<BancadaIhq> {
+    bancada.value = await ihqService.obterBancada(codigoInternoIhq);
+    return bancada.value;
+  }
+
+  async function criarRodada(input: CriarRodadaIhqInput): Promise<ResultadoRodadaIhq> {
+    const resultado = await ihqService.criarRodada(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
+  async function atualizarRodada(input: AtualizarRodadaIhqInput): Promise<ResultadoRodadaIhq> {
+    const resultado = await ihqService.atualizarRodada(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
+  async function concluirRodada(input: ConcluirRodadaIhqInput): Promise<ResultadoRodadaIhq> {
+    const resultado = await ihqService.concluirRodada(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
+  async function concluirExame(input: ConcluirExameIhqInput): Promise<ResultadoConclusaoIhq> {
+    const resultado = await ihqService.concluirExame(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
   return {
     fila,
     situacao,
@@ -44,5 +86,11 @@ export const useIhqStore = defineStore('ihq', () => {
     carregando,
     carregarFila,
     registrarChegada,
+    bancada,
+    abrirBancada,
+    criarRodada,
+    atualizarRodada,
+    concluirRodada,
+    concluirExame,
   };
 });
