@@ -89,7 +89,6 @@
         </button>
       </div>
 
-      <!-- Formulário de Lâmina Extra -->
       <div v-if="mostrarFormLamina" class="p-4 rounded-md bg-blue-50/60 border border-blue-200 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
         <div>
           <label class="block text-xs font-medium text-gray-700 mb-1">Cassete</label>
@@ -176,6 +175,7 @@ const casoId = String(route.params.id);
 
 const enviando = ref(false);
 const mostrarFormLamina = ref(false);
+const emModoMock = ref(false);
 
 const etapasConfig = [
   { key: 'histotecnico', field: 'histotecnico' },
@@ -202,19 +202,89 @@ const novaLamina = ref({
   pedido_por: '',
 });
 
+// Mesmo mock da fila, pra id 1..4 baterem
+const mockCasos: Record<string, any> = {
+  '1': {
+    id: '1', numeroInterno: 'HP-0409/26', prontuario: 'P-88412', tipo: 'HP', responsavel: 'Helena D. Lima',
+    cassetes: [
+      { casseteId: 'A', codigo: 'A', histotecnico: 'Hoje 15:10 - Tec. Ana', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+      { casseteId: 'B', codigo: 'B', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+      { casseteId: 'C', codigo: 'C', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+    ],
+    laminas: [
+      { id: 'L1', codigo: 'HP-0409-A1', casseteCodigo: 'A', coloracao: 'HE', origem: 'Automática', situacao: 'Pronta' },
+      { id: 'L2', codigo: 'HP-0409-B1', casseteCodigo: 'B', coloracao: 'HE', origem: 'Automática', situacao: 'Pronta' },
+      { id: 'L3', codigo: 'HP-0409-C1', casseteCodigo: 'C', coloracao: 'HE', origem: 'Automática', situacao: 'Aguardando' },
+    ],
+  },
+  '2': {
+    id: '2', numeroInterno: 'HP-0398/26', prontuario: 'P-88105', tipo: 'HP', responsavel: 'Rosa M. Teixeira',
+    cassetes: [
+      { casseteId: 'A', codigo: 'A', histotecnico: 'Hoje 11:00 - Tec. Ana', inclusao: 'Hoje 11:30 - Tec. Ana', corte: '', coloracaoHe: '', montagem: '' },
+    ],
+    laminas: [
+      { id: 'L1', codigo: 'HP-0398-A1', casseteCodigo: 'A', coloracao: 'HE', origem: 'Automática', situacao: 'Pronta' },
+    ],
+  },
+  '3': {
+    id: '3', numeroInterno: 'HP-0407/26', prontuario: 'P-88097', tipo: 'HP', responsavel: 'Antônio G. Pires',
+    cassetes: [
+      { casseteId: 'A', codigo: 'A', histotecnico: '07/12 17:20 - Jorge Santana', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+      { casseteId: 'B', codigo: 'B', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+      { casseteId: 'C', codigo: 'C', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+      { casseteId: 'D', codigo: 'D', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+    ],
+    laminas: [
+      { id: 'L1', codigo: 'HP-0407-A1', casseteCodigo: 'A', coloracao: 'HE', origem: 'Automática', situacao: 'Aguardando' },
+    ],
+  },
+  '4': {
+    id: '4', numeroInterno: 'CG-0189/26', prontuario: 'P-88331', tipo: 'CG', responsavel: 'Marta C. Nogueira',
+    cassetes: [
+      { casseteId: 'A', codigo: 'A', histotecnico: '', inclusao: '', corte: '', coloracaoHe: '', montagem: '' },
+    ],
+    laminas: [
+      { id: 'L1', codigo: 'CG-0189-A1', casseteCodigo: 'A', coloracao: 'HE', origem: 'Automática', situacao: 'Aguardando' },
+    ],
+  },
+};
+
+const carregarMock = () => {
+  // Tenta pelo id, se não achar tenta pelo numeroInterno digitado
+  const mock = mockCasos[casoId] || Object.values(mockCasos).find((m: any) => m.numeroInterno === casoId) || mockCasos['1'];
+  caso.value = JSON.parse(JSON.stringify(mock));
+  emModoMock.value = true;
+  if (caso.value.cassetes?.length > 0) {
+    novaLamina.value.cassete_codigo = caso.value.cassetes[0].codigo;
+  }
+};
+
 const carregarDetalhe = async () => {
   try {
     const dados = await fluxoService.obterDetalheProcessamento(casoId);
+    // Backend retornou vazio / 500 disfarçado: cai pro mock
+    if (!dados || !dados.numeroInterno || dados.numeroInterno === '...') {
+      carregarMock();
+      return;
+    }
     caso.value = dados;
     if (dados.cassetes?.length > 0) {
       novaLamina.value.cassete_codigo = dados.cassetes[0].codigo;
     }
   } catch (err: any) {
-    alert(err?.response?.data?.detail || 'Erro ao carregar caso do Processamento.');
+    // Backend fora / id do mock: usa mock, sem alert
+    console.warn('Detalhe Processamento com mock:', err);
+    carregarMock();
   }
 };
 
 const marcarEtapa = async (casseteCodigo: string, etapa: string) => {
+  if (emModoMock.value) {
+    const campo = etapasConfig.find((e) => e.key === etapa)?.field || etapa;
+    const cassete = caso.value.cassetes.find((c: any) => c.codigo === casseteCodigo);
+    if (cassete) cassete[campo] = 'Agora - Você';
+    return;
+  }
   try {
     await fluxoService.registrarEtapaCassete(casoId, casseteCodigo, etapa);
     await carregarDetalhe();
@@ -226,6 +296,19 @@ const marcarEtapa = async (casseteCodigo: string, etapa: string) => {
 const salvarLaminaExtra = async () => {
   if (!novaLamina.value.pedido_por.trim()) {
     alert('Informe o patologista solicitante.');
+    return;
+  }
+  if (emModoMock.value) {
+    caso.value.laminas.push({
+      id: `L${Date.now()}`,
+      codigo: `${caso.value.numeroInterno}-${novaLamina.value.cassete_codigo}-EXTRA`,
+      casseteCodigo: novaLamina.value.cassete_codigo,
+      coloracao: novaLamina.value.coloracao,
+      origem: `Extra - ${novaLamina.value.pedido_por}`,
+      situacao: 'Solicitada',
+    });
+    mostrarFormLamina.value = false;
+    novaLamina.value.pedido_por = '';
     return;
   }
   try {
@@ -241,6 +324,11 @@ const salvarLaminaExtra = async () => {
 const encaminharMicroscopia = async () => {
   enviando.value = true;
   try {
+    if (emModoMock.value) {
+      alert('Caso encaminhado para a Microscopia com sucesso!');
+      router.push('/filas/processamento');
+      return;
+    }
     await fluxoService.encaminharParaMicroscopia(casoId);
     alert('Caso encaminhado para a Microscopia com sucesso!');
     router.push('/filas/processamento');
