@@ -1,4 +1,4 @@
-"""Regras de negócio da fila de trabalho da Microscopia (somente leitura)."""
+"""Regras de negócio das filas da Microscopia e da aprovação do parecer (somente leitura)."""
 
 from typing import Any
 
@@ -7,6 +7,9 @@ from ..providers.interfaces.reception_provider_interface import ReceptionProvide
 TIPO_EXAME_FILA = "HP"
 STATUS_FILA = "EM_MICROSCOPIA"
 ETAPA_FILA = "MICROSCOPIA"
+# Fila do patologista: pareceres enviados aguardando revisão (add-microscopy-opinion-review).
+STATUS_FILA_APROVACAO = "AGUARDANDO_APROVACAO"
+ETAPA_FILA_APROVACAO = "APROVACAO"
 MATERIAL_NAO_INFORMADO = "Material não informado"
 
 
@@ -20,12 +23,12 @@ def _resumir_material(solicitacao: dict[str, Any]) -> str:
     return " · ".join(descricoes) if descricoes else MATERIAL_NAO_INFORMADO
 
 
-def _elegivel(caso: dict[str, Any]) -> bool:
-    """Indica se o caso é trabalho ativo da Microscopia (HP, EM_MICROSCOPIA, etapa MICROSCOPIA)."""
+def _elegivel(caso: dict[str, Any], status: str = STATUS_FILA, etapa: str = ETAPA_FILA) -> bool:
+    """Indica se o caso HP está no status e na etapa da fila (por padrão, a da Microscopia)."""
     return (
         caso.get("tipoExame") == TIPO_EXAME_FILA
-        and caso.get("status") == STATUS_FILA
-        and caso.get("etapaAtual") == ETAPA_FILA
+        and caso.get("status") == status
+        and caso.get("etapaAtual") == etapa
     )
 
 
@@ -53,8 +56,16 @@ class MicroscopyController:
 
     async def listar_fila(self) -> list[dict[str, Any]]:
         """Lista os casos elegíveis: urgentes primeiro, depois os mais antigos na etapa."""
+        return await self._fila(STATUS_FILA, ETAPA_FILA)
+
+    async def listar_fila_aprovacao(self) -> list[dict[str, Any]]:
+        """Casos HP com parecer aguardando revisão do patologista, na mesma ordem e projeção."""
+        return await self._fila(STATUS_FILA_APROVACAO, ETAPA_FILA_APROVACAO)
+
+    async def _fila(self, status: str, etapa: str) -> list[dict[str, Any]]:
+        """Filtra, projeta e ordena os casos de uma fila."""
         casos = await self.provider.listar_casos()
-        itens = [_item_da_fila(caso) for caso in casos if _elegivel(caso)]
+        itens = [_item_da_fila(caso) for caso in casos if _elegivel(caso, status, etapa)]
         # Duas ordenações estáveis: por antiguidade e, depois, urgentes na frente.
         itens.sort(key=lambda item: item["etapaAtualDesde"] or "")
         itens.sort(key=lambda item: not item["urgente"])

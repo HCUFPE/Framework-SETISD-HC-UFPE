@@ -45,6 +45,8 @@ class Permissao(StrEnum):
     PROCESSAMENTO_REGISTRAR = "processamento:registrar"
     PROCESSAMENTO_CONCLUIR = "processamento:concluir"
     PAINEL_CONSULTAR = "painel:consultar"
+    MICROSCOPIA_REGISTRAR_PARECER = "microscopia:registrar_parecer"
+    MICROSCOPIA_REVISAR_PARECER = "microscopia:revisar_parecer"
 
 
 # Em 18/11 o SAP informou que a rotina da macroscopia é executada por 3 técnicos e 6 residentes,
@@ -80,12 +82,17 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     Perfil.TECNICO_IHQ: frozenset({Permissao.CASOS_CONSULTAR,
                                    Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                    Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+    # Parecer preliminar (D-001): o residente escreve e envia; só o patologista revisa (D-002).
     Perfil.MEDICO_RESIDENTE: frozenset({Permissao.CASOS_CONSULTAR,
                                         Permissao.MICROSCOPIA_CONSULTAR,
+                                        Permissao.MICROSCOPIA_REGISTRAR_PARECER,
                                         Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                         Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
+    # Aprovar e devolver o parecer é exclusivo do patologista/preceptor (D-002/D-007): nem a
+    # coordenação/administrador nem perfis combinados sem o patologista recebem essa permissão.
     Perfil.PATOLOGISTA_PRECEPTOR: frozenset({Permissao.CASOS_CONSULTAR,
                                              Permissao.MICROSCOPIA_CONSULTAR,
+                                             Permissao.MICROSCOPIA_REVISAR_PARECER,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                              Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                              Permissao.MACROSCOPIA_CORRIGIR_LAUDO}) | _REVISAO_PECA,

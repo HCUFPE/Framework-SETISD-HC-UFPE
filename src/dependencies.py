@@ -23,6 +23,8 @@ from .providers.implementations.processamento_sqlite_provider import Processamen
 from .providers.interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 from .providers.implementations.painel_sqlite_provider import PainelSqliteProvider
 from .providers.interfaces.painel_provider_interface import PainelProviderInterface
+from .providers.implementations.parecer_sqlite_provider import ParecerSqliteProvider
+from .providers.interfaces.parecer_provider_interface import ParecerProviderInterface
 
 
 def get_reception_provider(
@@ -64,6 +66,12 @@ def get_painel_provider(
 ) -> PainelProviderInterface:
     """Monta provider de leitura do Painel da Coordenação na sessão local."""
     return PainelSqliteProvider(session)
+
+def get_parecer_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> ParecerProviderInterface:
+    """Monta provider do parecer preliminar na mesma sessão local dos demais providers AP."""
+    return ParecerSqliteProvider(session)
 
 # 1. Funções "getter" simples e independentes (privadas por convenção)
 def _get_paciente_postgres_provider(

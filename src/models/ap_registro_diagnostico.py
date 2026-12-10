@@ -1,4 +1,9 @@
-"""Laudo versionado (`registro_diagnostico`, 04-modelo-dados.md); por ora só o tipo `LAUDO_MACROSCOPICO`."""
+"""Registro diagnóstico versionado (`registro_diagnostico`, 04-modelo-dados.md).
+
+Tipos: `LAUDO_MACROSCOPICO` (laudo da macro) e `PARECER_PRELIMINAR` (parecer do residente,
+D-001). No parecer, só o RASCUNHO é editável; uma versão enviada muda apenas de status, e a
+correção após devolução cria nova versão (D-003).
+"""
 
 from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -6,9 +11,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..resources.database import Base
 
 
-TIPOS_REGISTRO_DIAGNOSTICO = ("LAUDO_MACROSCOPICO",)
-# Laudo guardado no sistema (D1, 08/12), ainda sem fluxo de aprovação. A vigente é a única não substituída.
+TIPOS_REGISTRO_DIAGNOSTICO = ("LAUDO_MACROSCOPICO", "PARECER_PRELIMINAR")
+# Laudo da macro guardado no sistema (D1, 08/12): a vigente é a única não substituída.
 STATUS_REGISTRO_DIAGNOSTICO = ("CONCLUIDO", "SUBSTITUIDO")
+# Parecer preliminar: DEVOLVIDO é do parecer (D-003), não o status de caso DEVOLVIDO (devolução de material).
+STATUS_PARECER = ("RASCUNHO", "EM_REVISAO", "DEVOLVIDO", "APROVADO", "SUBSTITUIDO")
 
 
 class ApRegistroDiagnostico(Base):
@@ -30,3 +37,7 @@ class ApRegistroDiagnostico(Base):
     registrado_em: Mapped[str] = mapped_column(String(40), nullable=False)
     motivo_correcao: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Revisão do parecer pelo patologista (aprovação ou devolução); revisor no formato {"login", "nome"}.
+    revisado_por: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revisado_em: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    motivo_devolucao: Mapped[str | None] = mapped_column(Text, nullable=True)
