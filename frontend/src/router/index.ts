@@ -21,6 +21,7 @@ import Processamento from '../views/Processamento.vue';
 import FilaCitopatologia from '../views/FilaCitopatologia.vue';
 import FilaArquivo from '../views/FilaArquivo.vue';
 import ArquivoDetalhe from '../views/ArquivoDetalhe.vue';
+import CitopatologiaDetalhe from '../views/CitopatologiaDetalhe.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -99,42 +100,47 @@ const rotasImplementadas: RouteRecordRaw[] = [
     meta: { requiresAuth: true, titulo: 'Administração' },
   },
   {
-  path: '/filas/citopatologia',
-  name: 'FilaCitopatologia',
-  component: FilaCitopatologia,
-  meta: { requiresAuth: true, titulo: 'Fila da Citopatologia' },
+    path: '/filas/citopatologia',
+    name: 'FilaCitopatologia',
+    component: FilaCitopatologia,
+    meta: { requiresAuth: true, titulo: 'Fila da Citopatologia' },
   },
   {
-  path: '/filas/arquivo',
-  name: 'FilaArquivo',
-  component: FilaArquivo,
-  meta: { requiresAuth: true, titulo: 'Fila do Arquivo' },
+    path: '/filas/arquivo',
+    name: 'FilaArquivo',
+    component: FilaArquivo,
+    meta: { requiresAuth: true, titulo: 'Fila do Arquivo' },
   },
   {
-  path: '/processamento',
-  name: 'Processamento',
-  component: Processamento,
-  meta: { requiresAuth: true, titulo: 'Processamento' },
-},
+    path: '/processamento',
+    name: 'Processamento',
+    component: Processamento,
+    meta: { requiresAuth: true, titulo: 'Processamento' },
+  },
   {
-  path: '/rede-terceirizada',
-  name: 'RedeTerceirizada',
-  component: RedeTerceirizada,
-  meta: { requiresAuth: true, titulo: 'Rede terceirizada' },
-},
-{
-  path: '/registrar-envio',
-  name: 'RegistrarEnvio',
-  component: RegistrarEnvio,
-  meta: { requiresAuth: true, titulo: 'Registrar envio para a rede terceirizada' },
-},
-{
-  path: '/arquivo/:id',
-  name: 'ArquivoDetalhe',
-  component: ArquivoDetalhe,
-  meta: { requiresAuth: true, titulo: 'Detalhe do Arquivo' },
-},
-
+    path: '/rede-terceirizada',
+    name: 'RedeTerceirizada',
+    component: RedeTerceirizada,
+    meta: { requiresAuth: true, titulo: 'Rede terceirizada' },
+  },
+  {
+    path: '/registrar-envio',
+    name: 'RegistrarEnvio',
+    component: RegistrarEnvio,
+    meta: { requiresAuth: true, titulo: 'Registrar envio para a rede terceirizada' },
+  },
+  {
+    path: '/arquivo/:id',
+    name: 'ArquivoDetalhe',
+    component: ArquivoDetalhe,
+    meta: { requiresAuth: true, titulo: 'Detalhe do Arquivo' },
+  },
+  {
+    path: '/citopatologia/:id',
+    name: 'CitopatologiaDetalhe',
+    component: CitopatologiaDetalhe,
+    meta: { requiresAuth: true, titulo: 'Detalhe da Citopatologia' },
+  },
 ];
 
 // Itens do menu que ainda não têm tela abrem a página "Em construção" (ver config/menu.ts).

@@ -106,7 +106,7 @@ const handleBipar = async (codigo: string) => {
 };
 
 const handleAbrirCaso = (id: string) => {
-  router.push('/processamento');
+  router.push(`/citopatologia/${id}`);
 };
 
 onMounted(carregarFila);

@@ -1,16 +1,36 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 
-const envios = ref([
+const CHAVE = 'rede-terceirizada-v1'
+const MOCK = [
   { numero: "IH-0091/26", material: "Bloco A3", laboratorio: "AC Camargo", enviado: "02/12/2026", anticorpos: "MUC4, S518-SSX", situacao: "Laudo recebido" },
   { numero: "IH-0088/26", material: "Bloco B1", laboratorio: "AC Camargo", enviado: "28/11/2026", anticorpos: "CD99", situacao: "Enviado" },
   { numero: "IH-0085/26", material: "Bloco C2", laboratorio: "Fleury", enviado: "20/11/2026", anticorpos: "Desmina", situacao: "Material devolvido" },
-])
+]
 
+const envios = ref([...MOCK])
 const selecionado = ref(envios.value[0])
 const devolvido = ref(false)
 const dataLaudo = ref("")
 const arquivo = ref(null)
+const inputArquivo = ref(null)
+
+function salvarStorage() {
+  try { localStorage.setItem(CHAVE, JSON.stringify(envios.value)) } catch {}
+}
+
+function carregar() {
+  try {
+    const salvo = JSON.parse(localStorage.getItem(CHAVE) || 'null')
+    if (Array.isArray(salvo) && salvo.length) {
+      envios.value = salvo
+    } else {
+      envios.value = [...MOCK]
+      salvarStorage()
+    }
+    selecionado.value = envios.value[0]
+  } catch { envios.value = [...MOCK] }
+}
 
 function badgeClass(s) {
   if (s === "Laudo recebido") return "bg-green-100 text-paper-success"
@@ -22,18 +42,30 @@ function selecionar(e) {
   selecionado.value = e
   devolvido.value = false
   dataLaudo.value = ""
+  arquivo.value = null
+}
+
+function onArquivo(event) {
+  arquivo.value = event.target.files?.[0] || null
 }
 
 function salvar() {
-  selecionado.value.situacao = "Laudo recebido"
-  alert(`Retorno registrado: ${selecionado.value.numero}`)
+  if (!dataLaudo.value) { alert('Informe a Data do laudo externo.'); return }
+  selecionado.value.situacao = devolvido.value ? "Material devolvido" : "Laudo recebido"
+  salvarStorage()
+  alert(`Retorno registrado: ${selecionado.value.numero} - ${selecionado.value.situacao}`)
 }
+
+function verExame() {
+  alert(`Abrindo exame ${selecionado.value.numero}`)
+}
+
+onMounted(carregar)
 </script>
 
 <template>
   <div class="min-h-screen bg-paper-bg p-6">
     <div class="max-w-[1080px] mx-auto space-y-5">
-      <!-- Topo -->
       <div class="flex items-start justify-between">
         <div>
           <p class="text-paper-text mt-1">Envios para a rede terceirizada</p>
@@ -41,7 +73,6 @@ function salvar() {
         <router-link to="/registrar-envio" class="bg-white text-paper-info border border-paper-info hover:bg-sky-50 px-4 py-2 rounded-md shadow-paper font-semibold">+ Registrar envio</router-link>
       </div>
 
-      <!-- Tabela -->
       <div class="bg-white rounded-lg shadow-paper overflow-hidden">
         <table class="w-full text-sm">
           <thead class="bg-gray-50">
@@ -70,7 +101,6 @@ function salvar() {
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
-        <!-- Registrar retorno -->
         <div class="lg:col-span-3 bg-white rounded-lg shadow-paper p-5 space-y-4">
           <h2 class="font-bold text-slate-800">Registrar retorno</h2>
           <p class="bg-gray-100 rounded-md px-3 py-2 text-sm text-paper-text">Exame: <b class="text-slate-800">{{ selecionado.numero }} - {{ selecionado.material }} - {{ selecionado.laboratorio }}</b></p>
@@ -85,21 +115,22 @@ function salvar() {
           </div>
 
           <div class="form-group !mb-5">
-            <div class="border-2 border-dashed border-gray-300 rounded-md py-5 text-center text-sm text-paper-text space-y-1">
+            <input ref="inputArquivo" type="file" accept=".pdf" class="hidden" @change="onArquivo" />
+            <div @click="inputArquivo?.click()" class="border-2 border-dashed border-gray-300 rounded-md py-5 text-center text-sm text-paper-text space-y-1 cursor-pointer hover:bg-gray-50">
               <p>Arraste o PDF do laudo externo aqui ou clique para escolher</p>
               <p v-if="arquivo" class="text-slate-800 font-medium">{{ arquivo.name }}</p>
+              <p v-else class="text-xs text-gray-400">Nenhum arquivo selecionado</p>
             </div>
           </div>
           <button @click="salvar" class="w-full bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2.5 rounded-md shadow-paper font-semibold">Salvar retorno</button>
         </div>
 
-        <!-- Atrasados -->
         <div class="lg:col-span-2 bg-red-50 border border-red-200 rounded-lg shadow-paper p-5 flex items-center justify-between gap-3">
           <div>
             <h2 class="font-bold text-slate-800">Atrasados</h2>
             <p class="text-sm text-red-900 mt-1">IH-0091/26 - material devolvido há 10 dias</p>
           </div>
-          <button class="bg-white border border-gray-300 px-3 py-2 rounded-md text-sm font-semibold shadow-sm shrink-0">Ver exame</button>
+          <button @click="verExame" class="bg-white border border-gray-300 px-3 py-2 rounded-md text-sm font-semibold shadow-sm shrink-0">Ver exame</button>
         </div>
       </div>
     </div>
