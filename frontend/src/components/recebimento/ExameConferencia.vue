@@ -1,4 +1,5 @@
 <template>
+  <div class="space-y-4">
   <section
     class="bg-white rounded-lg shadow-paper px-5 py-4 space-y-4"
     :class="{ 'opacity-70': !exame.recebido && !conferencia.receber }"
@@ -8,7 +9,9 @@
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-lg font-bold text-gray-800">
-          <template v-if="total > 1">Exame {{ indice + 1 }} · </template>{{ exame.tipo }} · {{ exame.nome_exame }}
+          <template v-if="total > 1">Exame {{ indice + 1 }} · </template>
+          <template v-if="externoEditavel">Exame {{ exame.tipo }} · material externo</template>
+          <template v-else>{{ exame.tipo }} · {{ exame.nome_exame }}</template>
         </h2>
         <p class="text-sm text-gray-500">
           sigla {{ exame.siglas.join(', ') }} · lab. {{ exame.codigo_lab }}
@@ -120,7 +123,35 @@
     </div>
 
     <template v-if="editavel">
-      <fieldset v-if="!semFrasco" class="border-t border-gray-200 pt-3" data-testid="checklist">
+      <fieldset v-if="!semFrasco && externoEditavel" data-testid="checklist">
+        <legend class="w-full pb-2 border-b border-gray-200 text-base font-bold text-gray-800">
+          Checklist {{ total > 1 ? `do ${exame.tipo}` : 'do recebimento' }}
+        </legend>
+        <div class="flex flex-wrap gap-x-6 gap-y-1 mt-2 text-sm text-gray-700">
+          <label class="flex items-center gap-2 min-h-11 cursor-pointer">
+            <input v-model="conferencia.siglaConfere" type="checkbox" class="h-4 w-4">
+            Siglas conferem com o conteúdo
+          </label>
+          <label class="flex items-center gap-2 min-h-11 cursor-pointer">
+            <input v-model="conferencia.descricaoConfere" type="checkbox" class="h-4 w-4">
+            Descrições conferem com o material
+          </label>
+          <label class="flex items-center gap-2 min-h-11 cursor-pointer">
+            <input v-model="conferencia.recipientesConfere" type="checkbox" class="h-4 w-4">
+            Nº de recipientes confere ({{ exame.amostras.length }})
+          </label>
+        </div>
+        <button
+          type="button"
+          class="mt-2 px-4 py-2 rounded border border-paper-primary bg-white text-sm font-bold text-paper-primary-hover hover:bg-cyan-50"
+          data-testid="marcar-todos"
+          @click="store.marcarTodos(conferencia)"
+        >
+          {{ todosMarcados ? 'Desmarcar todos' : 'Marcar todos' }}
+        </button>
+      </fieldset>
+
+      <fieldset v-else-if="!semFrasco" class="border-t border-gray-200 pt-3" data-testid="checklist">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <legend class="text-base font-bold text-gray-800">
             Checklist {{ total > 1 ? `do ${exame.tipo}` : 'do recebimento' }} (obrigatório)
@@ -150,142 +181,8 @@
         </div>
       </fieldset>
 
-      <fieldset v-if="store.ehExterno" class="border-t border-gray-200 pt-3" data-testid="como-chegou">
-        <legend class="text-base font-bold text-gray-800">Como o material chegou (Paciente Externo)</legend>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
-          <label
-            v-for="caminho in CAMINHOS_EXTERNOS"
-            :key="caminho.valor"
-            class="flex items-start gap-2 px-3 py-2 rounded-md border text-sm min-h-11"
-            :class="
-              caminhoValido(caminho.valor, exame.tipo)
-                ? conferencia.caminhoExterno === caminho.valor
-                  ? 'border-paper-primary bg-cyan-50 cursor-pointer'
-                  : 'border-gray-200 cursor-pointer'
-                : 'border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed'
-            "
-            :data-caminho="caminho.valor"
-          >
-            <input
-              v-model="conferencia.caminhoExterno"
-              type="radio"
-              class="h-5 w-5 mt-0.5"
-              :name="`caminho-${exame.tipo}`"
-              :value="caminho.valor"
-              :disabled="!caminhoValido(caminho.valor, exame.tipo)"
-            >
-            <span>
-              <span class="block font-bold">{{ caminho.rotulo }}</span>
-              <span class="block text-xs" :class="caminhoValido(caminho.valor, exame.tipo) ? 'text-gray-600' : ''">
-                {{ caminho.descricao }}
-              </span>
-            </span>
-          </label>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
-          <div class="form-group">
-            <span class="form-label">Etapas feitas fora</span>
-            <div class="flex flex-wrap items-center gap-4 mt-2 text-sm">
-              <label v-for="etapa in ETAPAS_FEITAS_FORA" :key="etapa.valor" class="flex items-center gap-2 min-h-11 cursor-pointer">
-                <input v-model="conferencia.etapasFeitasFora" type="checkbox" class="h-5 w-5" :value="etapa.valor">
-                {{ etapa.rotulo }}
-              </label>
-            </div>
-          </div>
-          <div class="form-group">
-            <label :for="`referencia-externa-${exame.tipo}`" class="form-label">Referência do exame de origem</label>
-            <input
-              :id="`referencia-externa-${exame.tipo}`"
-              v-model="conferencia.referenciaExterna"
-              type="text"
-              maxlength="200"
-              autocomplete="off"
-              placeholder="Instituição e nº do bloco ou lâmina"
-              class="form-control"
-              data-testid="referencia-externa"
-            >
-          </div>
-          <div class="form-group">
-            <label :for="`cmce-${exame.tipo}`" class="form-label">Nº do agendamento no CMCE</label>
-            <input
-              :id="`cmce-${exame.tipo}`"
-              v-model="conferencia.numeroCmce"
-              type="text"
-              maxlength="30"
-              autocomplete="off"
-              class="form-control"
-              data-testid="numero-cmce"
-            >
-          </div>
-        </div>
-      </fieldset>
 
-      <fieldset class="border-t border-gray-200 pt-3" data-testid="dados-complementares">
-        <legend class="text-base font-bold text-gray-800">Dados complementares {{ exame.tipo === 'HP' ? 'do HP' : '' }}</legend>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
-          <div v-if="exame.tipo === 'HP'" class="form-group">
-            <label :for="`pecas-${exame.tipo}`" class="form-label">Quantidade de peças</label>
-            <input
-              :id="`pecas-${exame.tipo}`"
-              v-model.number="conferencia.quantidadePecas"
-              type="number"
-              min="1"
-              step="1"
-              class="form-control"
-              data-testid="quantidade-pecas"
-            >
-          </div>
-          <div class="form-group">
-            <span class="form-label">Urgência</span>
-            <p v-if="exame.tipo === 'CO'" class="mt-2 text-sm font-bold text-red-700">Sim (congelação é sempre urgente)</p>
-            <div v-else class="flex items-center gap-4 mt-2 text-sm">
-              <label class="flex items-center gap-1"><input v-model="conferencia.urgente" type="radio" :name="`urgencia-${exame.tipo}`" :value="true"> Sim</label>
-              <label class="flex items-center gap-1"><input v-model="conferencia.urgente" type="radio" :name="`urgencia-${exame.tipo}`" :value="false"> Não</label>
-            </div>
-          </div>
-          <div v-if="exame.tipo === 'HP'" class="form-group">
-            <label :for="`procedimento-${exame.tipo}`" class="form-label">
-              Procedimento{{ exame.procedimento_sugerido_id ? ' (pela sigla)' : '' }}
-            </label>
-            <select
-              :id="`procedimento-${exame.tipo}`"
-              v-model="conferencia.procedimentoId"
-              class="form-control"
-              data-testid="procedimento"
-            >
-              <option :value="null" disabled>Selecione o procedimento</option>
-              <option v-for="procedimento in store.procedimentosHp" :key="procedimento.id" :value="procedimento.id">
-                {{ procedimento.descricao }}
-              </option>
-            </select>
-          </div>
-          <div v-if="exame.tipo === 'IHQ' || origem" class="form-group">
-            <label :for="`origem-${exame.tipo}`" class="form-label">{{ origem ? `${origem.tipo} de origem` : 'HP de origem, se houver' }}</label>
-            <input
-              v-if="origem"
-              :id="`origem-${exame.tipo}`"
-              type="text"
-              readonly
-              :value="origem.numero ?? `${origem.tipo} deste recebimento`"
-              class="form-control bg-gray-100"
-            >
-            <template v-else>
-              <input
-                :id="`origem-${exame.tipo}`"
-                v-model="conferencia.referenciaHp"
-                type="text"
-                maxlength="30"
-                autocomplete="off"
-                placeholder="Ex.: HP-2025/24"
-                class="form-control"
-              >
-              <p v-if="!store.referenciaHpValida(conferencia)" class="mt-1 text-sm font-medium text-red-700">
-                Use o formato HP-AAAA/N.
-              </p>
-            </template>
-          </div>
-        </div>
-      </fieldset>
+      <DadosComplementares v-if="!externoEditavel" :exame="exame" :conferencia="conferencia" :origem="origem" />
     </template>
 
     <dl v-else-if="exame.recebido" class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600 border-t border-gray-100 pt-3">
@@ -303,13 +200,102 @@
         <router-link :to="`/recebimento/concluido?exames=${exame.recebido.id}`" class="font-bold text-paper-primary-hover hover:underline">
           Etiquetas e ficha
         </router-link>
+        <span class="text-gray-300"> · </span>
+        <router-link
+          :to="`/recebimento/exames/${exame.recebido.id}/estornar-cancelar`"
+          class="font-bold text-paper-danger-hover hover:underline"
+          data-testid="link-estornar-cancelar"
+        >
+          Estornar ou cancelar
+        </router-link>
       </div>
     </dl>
   </section>
+
+  <!-- Como o material do Paciente Externo chegou (RF022), como no protótipo -->
+  <section v-if="externoEditavel" class="bg-white rounded-lg shadow-paper px-5 py-4" data-testid="como-chegou">
+    <h3 class="text-base font-bold text-gray-800">
+      Como o material chegou<template v-if="total > 1"> · {{ exame.tipo }}</template>
+    </h3>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+      <label
+        v-for="caminho in CAMINHOS_EXTERNOS"
+        :key="caminho.valor"
+        class="flex items-start gap-3 px-4 py-3 rounded-md border text-sm"
+        :class="
+          caminhoValido(caminho.valor, exame.tipo)
+            ? conferencia.caminhoExterno === caminho.valor
+              ? 'border-2 border-paper-primary cursor-pointer'
+              : 'border-gray-300 cursor-pointer hover:border-gray-400'
+            : 'border-gray-200 text-gray-400 cursor-not-allowed'
+        "
+        :title="caminhoValido(caminho.valor, exame.tipo) ? '' : `Não se aplica ao exame ${exame.tipo}`"
+        :data-caminho="caminho.valor"
+      >
+        <input
+          v-model="conferencia.caminhoExterno"
+          type="radio"
+          class="h-4 w-4 mt-0.5"
+          :name="`caminho-${exame.tipo}`"
+          :value="caminho.valor"
+          :disabled="!caminhoValido(caminho.valor, exame.tipo)"
+        >
+        <span>
+          <span class="block font-bold" :class="caminhoValido(caminho.valor, exame.tipo) ? 'text-gray-900' : ''">{{ caminho.rotulo }}</span>
+          <span class="block text-xs" :class="caminhoValido(caminho.valor, exame.tipo) ? 'text-gray-600' : ''">
+            {{ caminho.descricao }}
+          </span>
+        </span>
+      </label>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+      <div>
+        <span class="block mb-1 text-sm text-gray-700">Etapas já realizadas fora</span>
+        <div class="flex flex-wrap items-center gap-6 text-sm text-gray-700">
+          <label v-for="etapa in ETAPAS_FEITAS_FORA" :key="etapa.valor" class="flex items-center gap-2 min-h-10 cursor-pointer">
+            <input v-model="conferencia.etapasFeitasFora" type="checkbox" class="h-4 w-4" :value="etapa.valor">
+            {{ etapa.rotulo }}
+          </label>
+        </div>
+      </div>
+      <div>
+        <label :for="`referencia-externa-${exame.tipo}`" class="block mb-1 text-sm text-gray-700">Referência do exame de origem (opcional)</label>
+        <input
+          :id="`referencia-externa-${exame.tipo}`"
+          v-model="conferencia.referenciaExterna"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          placeholder="Instituição e nº do bloco ou lâmina"
+          class="form-control"
+          data-testid="referencia-externa"
+        >
+      </div>
+      <div>
+        <label :for="`cmce-${exame.tipo}`" class="block mb-1 text-sm text-gray-700">Nº do agendamento no CMCE (opcional)</label>
+        <input
+          :id="`cmce-${exame.tipo}`"
+          v-model="conferencia.numeroCmce"
+          type="text"
+          maxlength="30"
+          autocomplete="off"
+          placeholder="Ex.: 2026-008812"
+          class="form-control"
+          data-testid="numero-cmce"
+        >
+      </div>
+    </div>
+  </section>
+
+  <section v-if="externoEditavel" class="bg-white rounded-lg shadow-paper px-5 py-4">
+    <DadosComplementares :exame="exame" :conferencia="conferencia" :origem="origem" separado />
+  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import DadosComplementares from './DadosComplementares.vue';
 import {
   CAMINHOS_EXTERNOS,
   caminhoValido,
@@ -339,5 +325,16 @@ const semFrasco = computed(() => editavel.value && store.semFrascoProprio(props.
 /** Nome do caminho do externo para o exame já recebido. */
 const rotuloDoCaminho = (caminho: CaminhoExterno) =>
   CAMINHOS_EXTERNOS.find((item) => item.valor === caminho)?.rotulo ?? caminho;
+/** Paciente Externo com o exame em conferência: layout do protótipo de exame externo. */
+const externoEditavel = computed(() => store.ehExterno && editavel.value);
+
+// Bloco ou lâmina chega com Macroscopia e Processamento feitos fora; o frasco, não (RF022).
+watch(
+  () => props.conferencia.caminhoExterno,
+  (caminho, anterior) => {
+    if (anterior === undefined || caminho === anterior) return;
+    props.conferencia.etapasFeitasFora = caminho === 'FRASCO' ? [] : ['MACROSCOPIA', 'PROCESSAMENTO'];
+  },
+);
 const todosMarcados = computed(() => store.itensConferidos(props.conferencia) === TOTAL_ITENS_CHECKLIST);
 </script>

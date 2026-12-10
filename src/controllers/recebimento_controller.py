@@ -580,6 +580,18 @@ async def obter_solicitacao(
     )
     recebidos = {exame["tipo"]: exame for exame in historico}
     pendencias = [registro for registro in nao_conformidades if registro["situacao"] == SITUACAO_NC_AGUARDANDO]
+    exames = [
+        _exame_para_conferencia(tipo, itens, recebidos.get(tipo), solicitacao, status_item, siglas)
+        for tipo, itens in tipos.items()
+    ]
+    # Prévia do nº interno na barra de ações; o estornado mantém o seu (UC004).
+    previstos = await recebimento_provider.prever_numeros_internos(
+        solicitacao["codigo"],
+        {exame["tipo"]: exame["prefixo"] for exame in exames if exame["recebivel"]},
+        _ano_do_hospital(_agora()),
+    )
+    for exame in exames:
+        exame["numero_interno_previsto"] = previstos.get(exame["tipo"])
 
     return {
         "codigo": solicitacao["codigo"],
@@ -593,10 +605,7 @@ async def obter_solicitacao(
         "convenio": solicitacao["convenio"],
         "unidade": solicitacao["unidade"],
         "informacoes_clinica": solicitacao["informacoes_clinica"],
-        "exames": [
-            _exame_para_conferencia(tipo, itens, recebidos.get(tipo), solicitacao, status_item, siglas)
-            for tipo, itens in tipos.items()
-        ],
+        "exames": exames,
         "nao_conformidades": [_nao_conformidade_para_resposta(registro) for registro in nao_conformidades],
     }
 
@@ -704,7 +713,7 @@ def _dados_do_externo(tipo: str, pedido: Dict[str, Any], origem: str) -> Dict[st
     caminho = pedido.get("caminho_externo") or CAMINHO_FRASCO
     tipo_aceito, etapa_inicial = CAMINHOS_EXTERNOS[caminho]
     if tipo_aceito is not None and tipo != tipo_aceito:
-        nome = "Bloco ou lâmina para revisão" if caminho == CAMINHO_REVISAO else "Bloco e lâmina para IHQ"
+        nome = "Bloco ou lâmina para revisão" if caminho == CAMINHO_REVISAO else "Bloco ou lâmina para IHQ"
         raise _erro(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             f"Exame {tipo}: \"{nome}\" só vale para exame {tipo_aceito}.",
@@ -825,7 +834,11 @@ async def receber_exames(
             acao="RECEBER_EXAME",
             recurso=f"exame:{exame['id']}",
             dados_anteriores={
-                "situacao": "DEVOLVIDA" if exame["nao_conformidades_resolvidas"] else "AGUARDANDO",
+                "situacao": (
+                    "ESTORNADO"
+                    if exame.get("recebido_de_novo")
+                    else "DEVOLVIDA" if exame["nao_conformidades_resolvidas"] else "AGUARDANDO"
+                ),
                 "nao_conformidades_pendentes": exame["nao_conformidades_resolvidas"],
             },
             dados_novos={

@@ -124,6 +124,17 @@ app.include_router(macroscopia_processamento.router)
 from .routers import congelacao
 app.include_router(congelacao.router)
 
+from .routers import consulta, nao_conformidade
+app.include_router(consulta.router)
+app.include_router(nao_conformidade.router)
+
+from .models import usuario as _models_usuario  # noqa: F401 (cria as tabelas do RBAC local)
+from .routers import administracao, indicadores
+app.include_router(administracao.router)
+app.include_router(indicadores.router)
+from .routers import estorno_cancelamento
+app.include_router(estorno_cancelamento.router)
+
 @app.get("/{full_path:path}")
 async def serve_frontend(full_path: str):
     """

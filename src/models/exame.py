@@ -38,6 +38,10 @@ ETAPA_MICROSCOPIA = "MICROSCOPIA"
 ETAPA_IHQ = "IHQ"
 ETAPA_CONGELACAO = "CONGELACAO"  # Fila própria do CO, separada da Microscopia (RF024).
 ETAPA_ARQUIVO = "ARQUIVO"
+# Fora das filas (UC004, UC010). O estornado volta a ser recebível e mantém o nº interno;
+# o cancelado sai do fluxo de vez. A etapa em que estava fica no fluxo e na auditoria.
+ETAPA_ESTORNADO = "ESTORNADO"
+ETAPA_CANCELADO = "CANCELADO"
 
 # Como o material do Paciente Externo chegou (RF022).
 CAMINHO_FRASCO = "FRASCO"
@@ -58,6 +62,23 @@ IMPRESSAO_FICHA = "FICHA"
 IMPRESSAO_TERMO_NC = "TERMO_NC"
 
 MOTIVO_OUTRA = "Outra"
+
+# Motivos do estorno e do cancelamento depois do recebimento (UC004, UC010). Ficam na mesma tabela
+# dos motivos, mas inativos, para não aparecerem na devolução da Recepção; "Outra" é a da lista geral.
+MOTIVOS_ESTORNO = [
+    "Recebido por engano",
+    "Material de outra solicitação ou de outro paciente",
+    "Falta de amostra percebida depois do recebimento",
+    "Acondicionamento inadequado ou sem fixador",
+    MOTIVO_OUTRA,
+]
+MOTIVOS_CANCELAMENTO = [
+    "Cancelado no AGHU (status CA)",
+    "Exame solicitado em duplicidade",
+    "Cancelado a pedido do médico solicitante",
+    "Material insuficiente ou inadequado para o exame",
+    MOTIVO_OUTRA,
+]
 
 # Cargas iniciais. Depois de criadas, as listas passam a valer pelo banco, sem regra no código.
 MOTIVOS_INICIAIS = [

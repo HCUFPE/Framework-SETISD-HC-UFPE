@@ -25,12 +25,58 @@
         >
           Material sem solicitação
         </button>
+        <router-link
+          to="/recebimento/nao-conformidades"
+          class="px-4 py-2 rounded border border-gray-300 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-100"
+          data-testid="link-nao-conformidades"
+        >
+          Rejeitadas e não conformidades
+        </router-link>
       </div>
       <ListaSolicitacoes @abrir="abrirDaLista" />
     </template>
 
     <template v-else>
-      <section class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="resumo-solicitacao">
+      <!-- Paciente Externo: cabeçalho compacto do protótipo; os demais dados do AGHU ficam na dica e no botão -->
+      <section v-if="store.ehExterno" class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="resumo-solicitacao">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span class="text-xs font-bold tracking-wider text-gray-500 uppercase">Solicitação</span>
+          <h2 class="text-xl font-extrabold text-gray-800" data-testid="titulo-solicitacao">{{ store.solicitacao.codigo }}</h2>
+          <span class="px-2 py-0.5 rounded-full bg-indigo-100 text-xs font-bold text-indigo-800" data-testid="paciente-externo">
+            Paciente Externo
+          </span>
+          <span
+            v-if="store.solicitacao.situacao !== 'AGUARDANDO'"
+            class="px-2 py-0.5 rounded-full text-xs font-bold"
+            :class="SITUACOES[store.solicitacao.situacao].classe"
+            data-testid="situacao-solicitacao"
+          >
+            {{ SITUACOES[store.solicitacao.situacao].rotulo }}
+          </span>
+          <span v-if="store.solicitacao.urgente" class="px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold text-white" data-testid="urgente">
+            Urgente
+          </span>
+          <span class="text-sm text-gray-700" :title="detalhesDoExterno">
+            {{ resumoDoExterno }} · cadastrada no AGHU pela AP após a regulação abrir o prontuário
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-3 mt-3">
+          <button
+            type="button"
+            class="text-xs font-bold text-paper-primary-hover hover:underline"
+            data-testid="alternar-informacoes"
+            @click="clinicasExpandidas = !clinicasExpandidas"
+          >
+            {{ clinicasExpandidas ? 'Ocultar informações clínicas' : 'Informações clínicas' }}
+          </button>
+          <Button variant="default" data-testid="voltar-lista" @click="voltarParaLista">Voltar para a lista</Button>
+        </div>
+        <p v-if="clinicasExpandidas" class="mt-2 pt-2 border-t border-gray-100 text-sm text-gray-800 whitespace-pre-line" data-testid="informacoes-clinicas">
+          {{ informacoesClinicas }}
+        </p>
+      </section>
+
+      <section v-else class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="resumo-solicitacao">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-baseline gap-3">
             <span class="text-xs font-bold tracking-wider text-gray-500 uppercase">Solicitação</span>
@@ -111,14 +157,19 @@
         data-testid="barra-acoes"
       >
         <p class="text-sm text-gray-700" data-testid="progresso-conferencia">
-          <template v-if="store.marcadas.length">
+          <template v-if="store.ehExterno && store.marcadas.length === 1">
+            Nº interno que será gerado: <strong>{{ previstoDaSelecao ?? '—' }}</strong> · próximo setor:
+            <strong>{{ store.proximoSetor(store.marcadas[0]) }}</strong>
+            <span v-if="store.pendencias.length" class="block text-xs text-orange-800">{{ store.pendencias[0] }}</span>
+          </template>
+          <template v-else-if="store.marcadas.length">
             <strong>{{ resumoDaSelecao }}</strong>
             <template v-if="store.pendencias.length"> · {{ store.pendencias[0] }}</template>
             <template v-else> · Pronto para receber</template>
           </template>
           <template v-else-if="store.podeDevolver">Nenhum exame recebível. Registre a não conformidade se for o caso.</template>
           <template v-else>Todos os exames desta solicitação já foram recebidos.</template>
-          <span class="block text-xs text-gray-500">Faltou amostra? Registre a não conformidade: o exame não é recebido em parte.</span>
+          <span v-if="!(store.ehExterno && store.marcadas.length === 1)" class="block text-xs text-gray-500">Faltou amostra? Registre a não conformidade: o exame não é recebido em parte.</span>
         </p>
         <div class="flex flex-wrap gap-3">
           <Button variant="danger" :disabled="!store.podeDevolver || store.gravando" @click="abrirModal">
@@ -244,6 +295,22 @@ const tiposPendentes = computed(() =>
   (store.solicitacao?.exames ?? []).filter((exame) => !exame.recebido).map((exame) => exame.tipo),
 );
 
+/** Linha do cabeçalho do externo: nome · prontuário · tipos (siglas). */
+const resumoDoExterno = computed(() => {
+  const dados = store.solicitacao;
+  if (!dados) return '';
+  const exames = dados.exames.map((exame) => `${exame.tipo} (${exame.siglas.join(', ')})`).join(' + ');
+  const prontuario = dados.paciente.prontuario ? `Pront. ${dados.paciente.prontuario}` : 'Sem prontuário';
+  return `${dados.paciente.nome} · ${prontuario} · ${exames}`;
+});
+/** Campos do AGHU que o cabeçalho compacto não mostra, na dica do resumo. */
+const detalhesDoExterno = computed(() => campos.value.map((campo) => `${campo.rotulo}: ${campo.valor}`).join('\n'));
+/** Prévia do nº interno do exame marcado (gerado de fato só ao concluir). */
+const previstoDaSelecao = computed(() => {
+  const marcada = store.marcadas[0];
+  return marcada ? store.exameDoTipo(marcada.tipo)?.numero_interno_previsto ?? null : null;
+});
+
 const resumoDaSelecao = computed(() => {
   const marcadas = store.marcadas;
   if (marcadas.length > 1) {
@@ -255,7 +322,8 @@ const resumoDaSelecao = computed(() => {
   const checklist = store.semFrascoProprio(marcadas[0].tipo)
     ? 'sem checklist'
     : `checklist ${store.itensConferidos(marcadas[0])} de 3`;
-  return `${marcadas[0].tipo}: ${amostras} amostra${amostras === 1 ? '' : 's'} · ${checklist} · próximo setor: ${store.proximoSetor(marcadas[0])}`;
+  const previsto = exame?.numero_interno_previsto ? ` · nº ${exame.numero_interno_previsto}` : '';
+  return `${marcadas[0].tipo}${previsto}: ${amostras} amostra${amostras === 1 ? '' : 's'} · ${checklist} · próximo setor: ${store.proximoSetor(marcadas[0])}`;
 });
 
 // Cada solicitação aberta começa com o texto clínico recolhido.

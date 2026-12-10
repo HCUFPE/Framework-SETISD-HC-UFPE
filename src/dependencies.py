@@ -81,3 +81,63 @@ def get_congelacao_provider(
 ) -> CongelacaoProviderInterface:
     """Fornece o provider de persistência da congelação no banco local."""
     return CongelacaoSqlalchemyProvider(session=session)
+
+
+# --- Consulta e histórico (RF018) ---
+from .providers.interfaces.consulta_provider_interface import ConsultaProviderInterface
+from .providers.implementations.consulta_sqlalchemy_provider import ConsultaSqlalchemyProvider
+
+
+def get_consulta_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> ConsultaProviderInterface:
+    """Fornece o provider de leitura da consulta no banco local."""
+    return ConsultaSqlalchemyProvider(session=session)
+
+
+# --- Rejeitadas e não conformidades (UC013) ---
+from .providers.interfaces.nao_conformidade_provider_interface import NaoConformidadeProviderInterface
+from .providers.implementations.nao_conformidade_sqlalchemy_provider import NaoConformidadeSqlalchemyProvider
+
+
+def get_nao_conformidade_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> NaoConformidadeProviderInterface:
+    """Fornece o provider de leitura das não conformidades no banco local."""
+    return NaoConformidadeSqlalchemyProvider(session=session)
+
+
+# --- Administração: usuários, perfis e escala (RF002) ---
+from .providers.interfaces.administracao_provider_interface import AdministracaoProviderInterface
+from .providers.implementations.administracao_sqlalchemy_provider import AdministracaoSqlalchemyProvider
+
+
+def get_administracao_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> AdministracaoProviderInterface:
+    """Fornece o provider de usuários, perfis e escala no banco local."""
+    return AdministracaoSqlalchemyProvider(session=session)
+
+
+# --- Indicadores e urgências (RF019, RF020, RF030) ---
+from .providers.interfaces.indicadores_provider_interface import IndicadoresProviderInterface
+from .providers.implementations.indicadores_sqlalchemy_provider import IndicadoresSqlalchemyProvider
+
+
+def get_indicadores_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> IndicadoresProviderInterface:
+    """Fornece o provider de leitura dos indicadores no banco local."""
+    return IndicadoresSqlalchemyProvider(session=session)
+
+
+# --- Estorno do recebimento e cancelamento do exame (UC004, UC010) ---
+from .providers.interfaces.estorno_cancelamento_provider_interface import EstornoCancelamentoProviderInterface
+from .providers.implementations.estorno_cancelamento_sqlalchemy_provider import EstornoCancelamentoSqlalchemyProvider
+
+
+def get_estorno_cancelamento_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> EstornoCancelamentoProviderInterface:
+    """Fornece o provider do estorno e do cancelamento no banco local."""
+    return EstornoCancelamentoSqlalchemyProvider(session=session)

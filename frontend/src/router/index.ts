@@ -22,6 +22,10 @@ import FilaCitopatologia from '../views/FilaCitopatologia.vue';
 import FilaArquivo from '../views/FilaArquivo.vue';
 import ArquivoDetalhe from '../views/ArquivoDetalhe.vue';
 import CitopatologiaDetalhe from '../views/CitopatologiaDetalhe.vue';
+import Consulta from '../views/Consulta.vue';
+import Indicadores from '../views/Indicadores.vue';
+import EstornarCancelarExame from '../views/EstornarCancelarExame.vue';
+import NaoConformidades from '../views/NaoConformidades.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -50,6 +54,24 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'Recebimento de Amostras',
     component: RecebimentoAmostras,
     meta: { requiresAuth: true, titulo: 'Recebimento de Amostras' },
+  },
+  {
+    path: '/consulta',
+    name: 'Consulta',
+    component: Consulta,
+    meta: { requiresAuth: true, titulo: 'Consulta' },
+  },
+  {
+    path: '/recebimento/nao-conformidades',
+    name: 'Rejeitadas e não conformidades',
+    component: NaoConformidades,
+    meta: { requiresAuth: true, titulo: 'Rejeitadas e não conformidades' },
+  },
+  {
+    path: '/recebimento/exames/:id(\\d+)/estornar-cancelar',
+    name: 'EstornarCancelarExame',
+    component: EstornarCancelarExame,
+    meta: { requiresAuth: true, titulo: 'Estornar ou cancelar exame' },
   },
   {
     path: '/recebimento/concluido',
@@ -92,6 +114,12 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'ProcessamentoDetalhe',
     component: ProcessamentoDetalhe,
     meta: { requiresAuth: true, titulo: 'Processamento' },
+  },
+  {
+    path: '/indicadores',
+    name: 'Indicadores',
+    component: Indicadores,
+    meta: { requiresAuth: true, titulo: 'Indicadores e urgências' },
   },
   {
     path: '/configuracoes',

@@ -60,9 +60,25 @@ PERMISSOES_POR_PERFIL = {
     Perfil.MEDICO_RESIDENTE: {"macroscopia.executar", "congelacao.executar", "microscopia.elaborar"},
 }
 
+# Perfil local (usuarios_perfis, atribuído na Administração) -> Perfil de permissão.
+# MACROSCOPISTA ainda não tem permissões próprias; segue só com as do grupo do AD.
+PERFIL_POR_PERFIL_LOCAL = {
+    "ADMIN_SETOR": Perfil.ADMIN,
+    "RECEPCAO": Perfil.RECEPCIONISTA,
+    "TECNICO": Perfil.TECNICO_LABORATORIO,
+    "CITOTECNICO": Perfil.TECNICO_LABORATORIO,
+    "RESIDENTE": Perfil.MEDICO_RESIDENTE,
+    "PATOLOGISTA": Perfil.MEDICO_PATOLOGISTA,
+}
+
 def get_perfis(current_user: dict) -> list[Perfil]:
+    """Perfis do usuário: os dos grupos do AD e, se houver, o perfil local da Administração."""
     grupos = current_user.get("groups", [])
-    return [PERFIL_POR_GRUPO[g] for g in grupos if g in PERFIL_POR_GRUPO]
+    perfis = [PERFIL_POR_GRUPO[g] for g in grupos if g in PERFIL_POR_GRUPO]
+    local = PERFIL_POR_PERFIL_LOCAL.get(current_user.get("perfil_local") or "")
+    if local is not None and local not in perfis:
+        perfis.append(local)
+    return perfis
 
 def require_permission(*permitidas: str):
     """Bloqueia a rota com 403 se o perfil do token não tem a permissão."""
@@ -86,6 +102,17 @@ class AuthProviderInterface(ABC):
     def search_user(self, username: str) -> dict:
         pass
 
+    @abstractmethod
+    def search_users_by_name(self, nome: str, limite: int = 20) -> list:
+        """Busca usuários do AD pelo nome (ou parte do login), no formato de `search_user`."""
+        pass
+
+def _sem_acentos(texto: str) -> str:
+    """Minúsculas e sem acentos, para comparar nomes."""
+    import unicodedata
+    normalizado = unicodedata.normalize("NFKD", texto or "")
+    return "".join(c for c in normalizado if not unicodedata.combining(c)).lower()
+
 class MockAuthProvider(AuthProviderInterface):
     """Provedor de autenticação mock para desenvolvimento offline."""
     # Usuários mock para apresentar o RF002 no Swagger: senha = "admin" para todos
@@ -98,6 +125,36 @@ class MockAuthProvider(AuthProviderInterface):
         "residente": {"displayName": ["Mock Residente"], "groups": ["GLO-AP-RESIDENTE"], "email": "residente@mock.com"},
     }
 
+    # Diretório fictício do AD para a busca na Administração (só desenvolvimento offline).
+    MOCK_DIRECTORY = {
+        "joao.silva": {"displayName": "João da Silva", "department": "UTI Adulto / HC-UFPE"},
+        "maria.souza": {"displayName": "Maria Souza", "department": "Bloco Cirúrgico / HC-UFPE"},
+        "ana.ribeiro": {"displayName": "Ana Ribeiro", "department": "Anatomia Patológica / HC-UFPE"},
+        "bruno.alves": {"displayName": "Bruno Alves", "department": "Anatomia Patológica / HC-UFPE"},
+        "lia.monteiro": {"displayName": "Lia Monteiro", "department": "Anatomia Patológica / HC-UFPE"},
+        "julia.prado": {"displayName": "Dra. Júlia Prado", "department": "Anatomia Patológica / HC-UFPE"},
+        "igor.matos": {"displayName": "Dr. Igor Matos", "department": "Anatomia Patológica / HC-UFPE"},
+        "renato.lins": {"displayName": "Dr. Renato Lins", "department": "Anatomia Patológica / HC-UFPE"},
+        "marcos.vieira": {"displayName": "Marcos Vieira", "department": "Anatomia Patológica / HC-UFPE"},
+    }
+
+    def _do_diretorio(self, login: str) -> dict:
+        """Usuário do diretório fictício no formato de `search_user`."""
+        if login in self.MOCK_USERS:
+            u = self.MOCK_USERS[login]
+            return {"exists": True, "username": login, "displayName": u["displayName"][0], "email": u["email"], "department": "Anatomia Patológica / HC-UFPE"}
+        u = self.MOCK_DIRECTORY[login]
+        return {"exists": True, "username": login, "displayName": u["displayName"], "email": f"{login}@ebserh.gov.br", "department": u["department"]}
+
+    def search_users_by_name(self, nome: str, limite: int = 20) -> list:
+        termo = _sem_acentos(nome.strip())
+        if not termo:
+            return []
+        logins = list(self.MOCK_USERS) + list(self.MOCK_DIRECTORY)
+        achados = [self._do_diretorio(login) for login in logins]
+        achados = [u for u in achados if termo in _sem_acentos(u["displayName"]) or termo in u["username"]]
+        return sorted(achados, key=lambda u: _sem_acentos(u["displayName"]))[:limite]
+
     def authenticate_user(self, username, password) -> dict:
         print("--- Using Mock Authentication ---")
         if username in self.MOCK_USERS and password == "admin":
@@ -107,9 +164,8 @@ class MockAuthProvider(AuthProviderInterface):
 
     def search_user(self, username: str) -> dict:
         clean_username = username.strip().lower()
-        if clean_username in self.MOCK_USERS:
-            u = self.MOCK_USERS[clean_username]
-            return {"exists": True, "username": clean_username, "displayName": u["displayName"][0], "email": u["email"], "department": "Anatomia Patológica / HC-UFPE"}
+        if clean_username in self.MOCK_USERS or clean_username in self.MOCK_DIRECTORY:
+            return self._do_diretorio(clean_username)
         if "." in clean_username:
             parts = clean_username.split(".")
             return {"exists": True, "username": clean_username, "displayName": " ".join([p.capitalize() for p in parts]), "email": f"{clean_username}@ebserh.gov.br", "department": "Unidade Hospitalar / HC-UFPE"}
@@ -199,6 +255,36 @@ class ActiveDirectoryAuthProvider(AuthProviderInterface):
             print(f"Error searching AD for user {username}: {e}")
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Falha ao consultar Active Directory: {e}")
 
+    def search_users_by_name(self, nome: str, limite: int = 20) -> list:
+        from ldap3.utils.conv import escape_filter_chars
+        termo = escape_filter_chars(nome.strip())
+        if not termo:
+            return []
+        try:
+            server = Server(self.ad_url, get_info=ALL)
+            if self.ad_bind_user and self.ad_bind_password:
+                conn = Connection(server, user=self.ad_bind_user, password=self.ad_bind_password, authentication=SIMPLE, check_names=True, raise_exceptions=True)
+            else:
+                conn = Connection(server, authentication=SIMPLE, check_names=True, raise_exceptions=True)
+            conn.bind()
+            search_filter = f"(&(objectClass=user)(|(displayName=*{termo}*)(sAMAccountName=*{termo}*)))"
+            conn.search(self.ad_basedn, search_filter, search_scope=SUBTREE, attributes=['displayName', 'mail', 'department', 'sAMAccountName'], size_limit=limite)
+            achados = []
+            for entry in conn.entries:
+                login = str(entry.sAMAccountName.value)
+                achados.append({
+                    "exists": True,
+                    "username": login,
+                    "displayName": str(entry.displayName.value) if entry.displayName.value else login,
+                    "email": str(entry.mail.value) if entry.mail.value else "",
+                    "department": str(entry.department.value) if entry.department.value else "HC-UFPE / EBSERH",
+                })
+            conn.unbind()
+            return achados
+        except Exception as e:
+            print(f"Error searching AD by name {nome}: {e}")
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Falha ao consultar o Active Directory. Tente novamente.")
+
 # --- AuthHandler Principal ---
 
 class AuthHandler:
@@ -216,6 +302,9 @@ class AuthHandler:
 
     def search_ad_user(self, username: str) -> dict:
         return self.provider.search_user(username)
+
+    def search_ad_users_by_name(self, nome: str, limite: int = 20) -> list:
+        return self.provider.search_users_by_name(nome, limite)
 
     def create_access_token(self, data: dict, expires_delta: timedelta | None = None):
         to_encode = data.copy()

@@ -120,6 +120,19 @@ class RecebimentoProviderInterface(ABC):
         pass
 
     @abstractmethod
+    async def prever_numeros_internos(
+        self, codigo_solicitacao: str, prefixos_por_tipo: Dict[str, str], ano: int
+    ) -> Dict[str, str]:
+        """
+        Prévia do nº interno que cada tipo vai receber, sem reservar a sequência.
+
+        O exame estornado da solicitação mantém o seu nº (UC004). Exames estornados não contam
+        como recebidos nas demais consultas deste provider: a solicitação volta a ser recebível e
+        `registrar_recebimento` recebe o mesmo exame de novo.
+        """
+        pass
+
+    @abstractmethod
     async def registrar_nao_conformidades(
         self,
         registros: List[Dict[str, Any]],

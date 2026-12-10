@@ -8,6 +8,8 @@ As telas não exibem caixas de aviso explicativo; as regras ficam nesta especifi
 | Tela | Fila / setor | Requisitos | Situação |
 | :--- | :--- | :--- | :--- |
 | Recebimento: lista, conferência, não conformidade, recebimento concluído e vários exames | Recepção | RF003 a RF007, RF011, RF021, RF022 | Implementada |
+| Exame externo (Paciente Externo): "Como o material chegou", etapas já realizadas fora, referência de origem, nº CMCE e prévia do nº interno e do próximo setor (na conferência do Recebimento) | Recepção | RF006, RF022 | Implementada |
+| Estornar ou cancelar exame (rota `/recebimento/exames/:id/estornar-cancelar`): estorno só antes de o material chegar ao setor seguinte ou de a congelação ser iniciada (regra provisória, P7); o estornado sai das filas e é recebido de novo com o mesmo nº; o cancelamento exige observação e vale em qualquer etapa | Recepção | RF011, UC004, UC010 | Implementada |
 | Fila de Congelação e Congelação do exame | Congelação | RF020, RF024 | Implementada |
 | Macroscopia | Macroscopia | RF014, RF015, RF025 | A implementar |
 | Processamento (HP/HD) | Processamento | RF026 | A implementar |
@@ -15,7 +17,10 @@ As telas não exibem caixas de aviso explicativo; as regras ficam nesta especifi
 | IHQ – rotina técnica | IHQ | RF013 | A implementar |
 | Microscopia: laudo, complementos e laudo da IHQ | Microscopia | RF013, RF014, RF023 | A implementar |
 | Arquivo | Arquivo | RF008 | A implementar |
-| Consulta e histórico, com a árvore frasco → blocos → lâminas | — | RF018 | A implementar |
+| Consulta e histórico, com a árvore frasco → blocos → lâminas (rota `/consulta`) | — | RF018 | Implementada |
+| Rejeitadas e não conformidades, com exportação CSV (rota `/recebimento/nao-conformidades`) | Recepção | RF011, RF019 | Implementada |
+| Indicadores e urgências: alerta de nova congelação, cards do mês, painel de urgências e exames por etapa (rota `/indicadores`, API `GET /api/indicadores`). Prazos provisórios em `PRAZO_LAUDO_DIAS` e `PRAZO_CONGELACAO_HORAS`; "Aguardando complemento" fica em 0 até existir o registro de complementos | — | RF019, RF020, RF030 | Implementada |
+| Administração: usuários e perfis validados no AD (inativação em vez de exclusão) e escala de plantão da congelação, com auditoria em `audit_logs` (rota `/configuracoes`, API `/api/administracao`) | — | RF002, RF020 | Implementada |
 
 ## 1. Telas da Recepção
 Rota `/recebimento`, disponível no menu lateral como "Recebimento" para usuários autenticados. Telas do protótipo: lista (1), conferência (2), não conformidade (3), recebimento concluído (4) e vários exames (17).

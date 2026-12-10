@@ -14,6 +14,7 @@ from ...models.exame import (
     BancadaLaboratorio,
     ConferenciaAmostra,
     Congelacao,
+    ETAPA_ESTORNADO,
     ETAPA_RECEPCAO,
     Exame,
     Impressao,
@@ -33,6 +34,15 @@ MAX_TENTATIVAS = 5
 ESPERA_ENTRE_TENTATIVAS_SEGUNDOS = 0.2
 
 T = TypeVar("T")
+
+# O exame estornado volta a ser recebível: some das consultas de "já recebido" (UC004).
+_ATIVO_NO_RECEBIMENTO = Exame.etapa_atual != ETAPA_ESTORNADO
+# Campos que o novo recebimento de um exame estornado regrava; o nº interno fica.
+_CAMPOS_DO_NOVO_RECEBIMENTO = (
+    "prontuario", "origem", "especialidade", "unidade", "urgente", "quantidade_pecas",
+    "procedimento_id", "referencia_hp", "externo", "caminho_externo", "etapa_inicial",
+    "etapas_realizadas_fora", "referencia_externa", "numero_cmce",
+)
 
 
 def _exame_para_dict(exame: Exame) -> Dict[str, Any]:
@@ -236,7 +246,11 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
             select(Exame, ProcedimentoHp.descricao, origem.numero_interno)
             .outerjoin(ProcedimentoHp, Exame.procedimento_id == ProcedimentoHp.id)
             .outerjoin(origem, Exame.exame_origem_id == origem.id)
-            .where(Exame.codigo_solicitacao == codigo_solicitacao, Exame.deleted_at.is_(None))
+            .where(
+                Exame.codigo_solicitacao == codigo_solicitacao,
+                Exame.deleted_at.is_(None),
+                _ATIVO_NO_RECEBIMENTO,
+            )
             .order_by(Exame.id)
         )
         linhas = resultado.all()
@@ -274,7 +288,11 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
             return []
         resultado = await self.session.execute(
             select(Exame)
-            .where(Exame.codigo_solicitacao.in_(codigos_solicitacao), Exame.deleted_at.is_(None))
+            .where(
+                Exame.codigo_solicitacao.in_(codigos_solicitacao),
+                Exame.deleted_at.is_(None),
+                _ATIVO_NO_RECEBIMENTO,
+            )
             .order_by(Exame.id)
         )
         return [_exame_para_dict(exame) for exame in resultado.scalars()]
@@ -301,7 +319,7 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
         """Retorna os códigos das solicitações que já têm exame recebido do tipo informado."""
         resultado = await self.session.execute(
             select(Exame.codigo_solicitacao)
-            .where(Exame.tipo == tipo, Exame.deleted_at.is_(None))
+            .where(Exame.tipo == tipo, Exame.deleted_at.is_(None), _ATIVO_NO_RECEBIMENTO)
             .distinct()
         )
         return list(resultado.scalars())
@@ -309,7 +327,9 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
     async def listar_tipos_recebidos(self) -> List[Tuple[str, str]]:
         """Retorna os pares (código da solicitação, tipo do exame) já recebidos no sistema."""
         resultado = await self.session.execute(
-            select(Exame.codigo_solicitacao, Exame.tipo).where(Exame.deleted_at.is_(None)).distinct()
+            select(Exame.codigo_solicitacao, Exame.tipo)
+            .where(Exame.deleted_at.is_(None), _ATIVO_NO_RECEBIMENTO)
+            .distinct()
         )
         return [(codigo, tipo) for codigo, tipo in resultado.all()]
 
@@ -448,9 +468,84 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
                 Exame.codigo_solicitacao == codigo_solicitacao,
                 Exame.tipo == tipo,
                 Exame.deleted_at.is_(None),
+                _ATIVO_NO_RECEBIMENTO,
             )
         )
         return resultado.scalar_one_or_none()
+
+    async def _exame_estornado(self, codigo_solicitacao: str, tipo: str) -> Optional[Exame]:
+        """Exame do tipo estornado na solicitação, que será recebido de novo com o mesmo nº."""
+        resultado = await self.session.execute(
+            select(Exame).where(
+                Exame.codigo_solicitacao == codigo_solicitacao,
+                Exame.tipo == tipo,
+                Exame.etapa_atual == ETAPA_ESTORNADO,
+                Exame.deleted_at.is_(None),
+            )
+        )
+        return resultado.scalar_one_or_none()
+
+    async def _regravar_amostras(
+        self, exame: Exame, dados_amostras: List[Dict[str, Any]], usuario: str, momento: datetime
+    ) -> List[Amostra]:
+        """No novo recebimento do estornado, atualiza as amostras e a conferência no lugar."""
+        resultado = await self.session.execute(
+            select(Amostra, ConferenciaAmostra)
+            .outerjoin(ConferenciaAmostra, ConferenciaAmostra.amostra_id == Amostra.id)
+            .where(Amostra.exame_id == exame.id)
+        )
+        existentes = {amostra.numero_amostra: (amostra, conferencia) for amostra, conferencia in resultado.all()}
+        numeros_novos = {dados["numero_amostra"] for dados in dados_amostras}
+        for numero, (amostra, _) in existentes.items():
+            if numero not in numeros_novos:
+                amostra.deleted_at = momento
+        amostras: List[Amostra] = []
+        novas: List[Dict[str, Any]] = []
+        for dados in dados_amostras:
+            if dados["numero_amostra"] not in existentes:
+                novas.append(dados)
+                continue
+            amostra, conferencia = existentes[dados["numero_amostra"]]
+            for campo in ("bancada", "sigla_exame", "nome_exame", "descricao_material", "cod_status_item"):
+                setattr(amostra, campo, dados[campo])
+            amostra.descricao_informada = dados.get("descricao_informada")
+            amostra.deleted_at = None
+            checklist = dados.get("conferencia")
+            if checklist and conferencia is None:
+                conferencia = ConferenciaAmostra(amostra_id=amostra.id)
+                self.session.add(conferencia)
+            if checklist:
+                conferencia.sigla_confere = checklist["sigla_confere"]
+                conferencia.descricao_confere = checklist["descricao_confere"]
+                conferencia.recipientes_confere = checklist["recipientes_confere"]
+                conferencia.conferido_por = usuario
+                conferencia.conferido_em = momento
+            amostras.append(amostra)
+        await self.session.flush()
+        amostras.extend(await self._gravar_amostras(exame, novas, usuario, momento))
+        return sorted(amostras, key=lambda amostra: amostra.numero_amostra)
+
+    async def prever_numeros_internos(
+        self, codigo_solicitacao: str, prefixos_por_tipo: Dict[str, str], ano: int
+    ) -> Dict[str, str]:
+        """Prévia do nº interno de cada tipo (o estornado mantém o seu). Nada é reservado."""
+        previstos: Dict[str, str] = {}
+        proximos: Dict[str, int] = {}
+        for tipo, prefixo in prefixos_por_tipo.items():
+            estornado = await self._exame_estornado(codigo_solicitacao, tipo)
+            if estornado is not None:
+                previstos[tipo] = estornado.numero_interno
+                continue
+            if prefixo not in proximos:
+                ultimo = await self.session.scalar(
+                    select(SequenciaNumeroInterno.ultimo_numero).where(
+                        SequenciaNumeroInterno.tipo == prefixo, SequenciaNumeroInterno.ano == ano
+                    )
+                )
+                proximos[prefixo] = (ultimo or 0) + 1
+            previstos[tipo] = formatar_numero_interno(prefixo, proximos[prefixo], ano)
+            proximos[prefixo] += 1
+        return previstos
 
     async def registrar_recebimento(
         self,
@@ -465,13 +560,20 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
             gravados: List[Dict[str, Any]] = []
             ids_por_tipo: Dict[str, int] = {}
             for dados in exames:
-                sequencial = await self._proximo_numero(dados["prefixo"], dados["ano"])
+                estornado = await self._exame_estornado(dados["codigo_solicitacao"], dados["tipo"])
                 exame_origem_id = None
                 tipo_origem = dados.get("vincular_ao_tipo")
                 if tipo_origem:
                     exame_origem_id = ids_por_tipo.get(tipo_origem) or await self._id_do_exame_recebido(
                         dados["codigo_solicitacao"], tipo_origem
                     )
+                if estornado is not None:
+                    gravados.append(
+                        await self._receber_de_novo(estornado, dados, exame_origem_id, usuario, momento)
+                    )
+                    ids_por_tipo[estornado.tipo] = estornado.id
+                    continue
+                sequencial = await self._proximo_numero(dados["prefixo"], dados["ano"])
                 exame = Exame(
                     numero_interno=formatar_numero_interno(dados["prefixo"], sequencial, dados["ano"]),
                     tipo=dados["tipo"],
@@ -525,6 +627,39 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
                 status_code=status.HTTP_409_CONFLICT,
                 detail=await self._detalhe_ja_recebida(exames[0]["codigo_solicitacao"]),
             )
+
+    async def _receber_de_novo(
+        self,
+        exame: Exame,
+        dados: Dict[str, Any],
+        exame_origem_id: Optional[int],
+        usuario: str,
+        momento: datetime,
+    ) -> Dict[str, Any]:
+        """Recebe de novo o exame estornado: mesmo nº interno, dados e conferência do novo recebimento."""
+        for campo in _CAMPOS_DO_NOVO_RECEBIMENTO:
+            setattr(exame, campo, dados.get(campo))
+        exame.urgente = bool(dados.get("urgente"))
+        exame.externo = bool(dados.get("externo"))
+        exame.exame_origem_id = exame_origem_id
+        exame.etapa_atual = dados.get("etapa_atual") or ETAPA_RECEPCAO
+        exame.recebido_por = usuario
+        exame.recebido_em = momento
+        if dados.get("criar_congelacao"):
+            ja_tem = await self.session.scalar(select(Congelacao.id).where(Congelacao.exame_id == exame.id))
+            if ja_tem is None:
+                self.session.add(Congelacao(exame_id=exame.id, laudo_copiado_aghu=False))
+        await self.session.flush()
+        amostras = await self._regravar_amostras(exame, dados["amostras"], usuario, momento)
+        resolvidas = await self._resolver_nao_conformidades(
+            dados["codigo_solicitacao"], dados["tipo"], exame.id, usuario, momento
+        )
+        return {
+            **_exame_para_dict(exame),
+            "amostras": [_amostra_para_dict(amostra) for amostra in amostras],
+            "nao_conformidades_resolvidas": resolvidas,
+            "recebido_de_novo": True,
+        }
 
     async def _detalhe_ja_recebida(self, codigo_solicitacao: str) -> str:
         """Monta a mensagem de recebimento duplicado com os números já existentes."""

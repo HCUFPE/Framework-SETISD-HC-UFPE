@@ -72,6 +72,8 @@ export interface ExameDaSolicitacao {
   recebido: ExameGravado | null;
   procedimento_sugerido_id: number | null;
   amostras: AmostraDoExame[];
+  /** Prévia do nº interno (o estornado mantém o seu); null se o exame não for recebível. */
+  numero_interno_previsto?: string | null;
 }
 
 export type SituacaoNaoConformidade = 'AGUARDANDO_NOVA_AMOSTRA' | 'RECEBIDA_DEPOIS' | 'NOVA_SOLICITACAO';
@@ -290,18 +292,24 @@ export const CAMINHOS_EXTERNOS: {
   tipo: TipoExame | null;
   setor: string | null;
 }[] = [
-  { valor: 'FRASCO', rotulo: 'Frasco', descricao: 'Fluxo normal', tipo: null, setor: null },
+  {
+    valor: 'FRASCO',
+    rotulo: 'Frasco (peça ou biópsia)',
+    descricao: 'Fluxo normal: Macroscopia → Processamento → Microscopia',
+    tipo: null,
+    setor: null,
+  },
   {
     valor: 'REVISAO',
     rotulo: 'Bloco ou lâmina para revisão',
-    descricao: 'Direto para a Microscopia, sem Macroscopia e Processamento (só HP)',
+    descricao: 'Pula Macroscopia e Processamento: vai direto à Microscopia',
     tipo: 'HP',
     setor: 'Microscopia',
   },
   {
     valor: 'IHQ_EXTERNA',
-    rotulo: 'Bloco e lâmina para IHQ',
-    descricao: 'Direto para o laboratório de IHQ (só IHQ)',
+    rotulo: 'Bloco ou lâmina para IHQ',
+    descricao: 'Vai direto ao laboratório de IHQ',
     tipo: 'IHQ',
     setor: 'Laboratório de IHQ',
   },
