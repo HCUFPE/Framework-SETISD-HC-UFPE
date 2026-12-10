@@ -26,6 +26,11 @@ import Consulta from '../views/Consulta.vue';
 import Indicadores from '../views/Indicadores.vue';
 import EstornarCancelarExame from '../views/EstornarCancelarExame.vue';
 import NaoConformidades from '../views/NaoConformidades.vue';
+import FilaIhq from '../views/FilaIhq.vue';
+import IhqDetalhe from '../views/IhqDetalhe.vue';
+import FilaMicroscopia from '../views/FilaMicroscopia.vue';
+import MicroscopiaDetalhe from '../views/MicroscopiaDetalhe.vue';
+import LaudoIhqDetalhe from '../views/LaudoIhqDetalhe.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -138,6 +143,36 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'FilaArquivo',
     component: FilaArquivo,
     meta: { requiresAuth: true, titulo: 'Fila do Arquivo' },
+  },
+  {
+    path: '/filas/ihq',
+    name: 'FilaIhq',
+    component: FilaIhq,
+    meta: { requiresAuth: true, titulo: 'Fila – Imuno-histoquímica' },
+  },
+  {
+    path: '/filas/ihq/:id(\\d+)',
+    name: 'IhqDetalhe',
+    component: IhqDetalhe,
+    meta: { requiresAuth: true, titulo: 'IHQ – Rotina técnica' },
+  },
+  {
+    path: '/filas/microscopia',
+    name: 'FilaMicroscopia',
+    component: FilaMicroscopia,
+    meta: { requiresAuth: true, titulo: 'Fila – Microscopia' },
+  },
+  {
+    path: '/filas/microscopia/:id(\\d+)',
+    name: 'MicroscopiaDetalhe',
+    component: MicroscopiaDetalhe,
+    meta: { requiresAuth: true, titulo: 'Microscopia e Laudo' },
+  },
+  {
+    path: '/filas/microscopia/ihq/:id(\\d+)',
+    name: 'LaudoIhqDetalhe',
+    component: LaudoIhqDetalhe,
+    meta: { requiresAuth: true, titulo: 'Laudo de IHQ' },
   },
   {
     path: '/processamento',

@@ -251,6 +251,8 @@ class Exame(Base):
     numero_cmce = Column(String, nullable=True)  # Agendamento na regulação (CMCE).
     recebido_por = Column(String, nullable=False)
     recebido_em = Column(DateTime, nullable=False)
+    liberado_em = Column(DateTime, nullable=True)  # Liberação oficial detectada/registrada do AGHU.
+    arquivado_em = Column(DateTime, nullable=True)  # Encerramento/envio para o Arquivo.
     created_at = Column(DateTime, default=_agora_utc, nullable=False)
     deleted_at = Column(DateTime, nullable=True)
 

@@ -14,8 +14,8 @@ As telas não exibem caixas de aviso explicativo; as regras ficam nesta especifi
 | Macroscopia | Macroscopia | RF014, RF015, RF025 | A implementar |
 | Processamento (HP/HD) | Processamento | RF026 | A implementar |
 | Processamento – citologia (CG/CCV) | Processamento | RF026 | A implementar |
-| IHQ – rotina técnica | IHQ | RF013 | A implementar |
-| Microscopia: laudo, complementos e laudo da IHQ | Microscopia | RF013, RF014, RF023 | A implementar |
+| IHQ – rotina técnica (rotas `/filas/ihq` e `/filas/ihq/:id`, API `/api/ihq`) | IHQ | RF013 | Implementada |
+| Microscopia: fila, laudo, complementos e laudo da IHQ (rotas `/filas/microscopia`, `/filas/microscopia/:id` e `/filas/microscopia/ihq/:id`, API `/api/microscopia`) | Microscopia | RF013, RF014, RF023 | Implementada |
 | Arquivo | Arquivo | RF008 | A implementar |
 | Consulta e histórico, com a árvore frasco → blocos → lâminas (rota `/consulta`) | — | RF018 | Implementada |
 | Rejeitadas e não conformidades, com exportação CSV (rota `/recebimento/nao-conformidades`) | Recepção | RF011, RF019 | Implementada |

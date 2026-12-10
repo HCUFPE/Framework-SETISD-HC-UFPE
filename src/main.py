@@ -9,8 +9,11 @@ from dotenv import load_dotenv
 # Carrega as variáveis de ambiente do arquivo .env
 load_dotenv()
 
+from sqlalchemy import text
+
 from .resources.database import DatabaseManager, Base
-from .models import macroscopia_processamento as _models_mp 
+from .models import macroscopia_processamento as _models_mp
+from .models import microscopia_ihq as _models_mi  # noqa: F401
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -34,6 +37,38 @@ async def lifespan(app: FastAPI):
     # Create tables for App DB (if they don't exist) - for development only, Alembic handles this in production
     async with app.state.app_db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Garante colunas novas em bancos locais já existentes antes da migração Alembic.
+        colunas = {
+            row[1]
+            for row in (await conn.execute(text("PRAGMA table_info(exames)"))).all()
+        }
+        if colunas:
+            if "liberado_em" not in colunas:
+                await conn.execute(text("ALTER TABLE exames ADD COLUMN liberado_em DATETIME"))
+            if "arquivado_em" not in colunas:
+                await conn.execute(text("ALTER TABLE exames ADD COLUMN arquivado_em DATETIME"))
+        colunas_laudos = {
+            row[1] for row in (await conn.execute(text("PRAGMA table_info(laudos)"))).all()
+        }
+        if colunas_laudos:
+            if "microscopia_texto" not in colunas_laudos:
+                await conn.execute(text("ALTER TABLE laudos ADD COLUMN microscopia_texto TEXT"))
+            if "comentario_residente" not in colunas_laudos:
+                await conn.execute(text("ALTER TABLE laudos ADD COLUMN comentario_residente TEXT"))
+            if "liberar_com_hp" not in colunas_laudos:
+                await conn.execute(
+                    text("ALTER TABLE laudos ADD COLUMN liberar_com_hp BOOLEAN NOT NULL DEFAULT 0")
+                )
+        colunas_ant = {
+            row[1]
+            for row in (await conn.execute(text("PRAGMA table_info(rodadas_ihq_anticorpos)"))).all()
+        }
+        if colunas_ant:
+            for col in ("percentual_celulas", "intensidade", "padrao"):
+                if col not in colunas_ant:
+                    await conn.execute(
+                        text(f"ALTER TABLE rodadas_ihq_anticorpos ADD COLUMN {col} VARCHAR")
+                    )
     print("App SQLite tables checked/created.")
 
     yield
@@ -134,6 +169,9 @@ app.include_router(administracao.router)
 app.include_router(indicadores.router)
 from .routers import estorno_cancelamento
 app.include_router(estorno_cancelamento.router)
+from .routers import ihq, microscopia
+app.include_router(ihq.router)
+app.include_router(microscopia.router)
 
 @app.get("/{full_path:path}")
 async def serve_frontend(full_path: str):

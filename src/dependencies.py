@@ -141,3 +141,27 @@ def get_estorno_cancelamento_provider(
 ) -> EstornoCancelamentoProviderInterface:
     """Fornece o provider do estorno e do cancelamento no banco local."""
     return EstornoCancelamentoSqlalchemyProvider(session=session)
+
+
+# --- Imuno-histoquímica (RF013, UC017) ---
+from .providers.interfaces.ihq_provider_interface import IhqProviderInterface
+from .providers.implementations.ihq_sqlalchemy_provider import IhqSqlalchemyProvider
+
+
+def get_ihq_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> IhqProviderInterface:
+    """Fornece o provider da rotina técnica de IHQ no banco local."""
+    return IhqSqlalchemyProvider(session=session)
+
+
+# --- Microscopia, laudos e complementos (RF013-RF029, UC018) ---
+from .providers.interfaces.microscopia_provider_interface import MicroscopiaProviderInterface
+from .providers.implementations.microscopia_sqlalchemy_provider import MicroscopiaSqlalchemyProvider
+
+
+def get_microscopia_provider(
+    session: AsyncSession = Depends(get_app_db_session)
+) -> MicroscopiaProviderInterface:
+    """Fornece o provider da Microscopia, laudos e complementos no banco local."""
+    return MicroscopiaSqlalchemyProvider(session=session)
