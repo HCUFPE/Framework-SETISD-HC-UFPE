@@ -23,6 +23,7 @@ editada unilateralmente.
 | D-005 | Recebimento do caso na etapa de Microscopia | EM ABERTO |
 | D-006 | Registro do parecer no AGHU | EM ABERTO |
 | D-007 | Fila da Microscopia (change `microscopy-queue`) | IMPLEMENTADA (aguarda confirmação) |
+| D-008 | Aprovação do parecer conclui o caso (MVP) | PROVISÓRIA |
 
 ---
 
@@ -91,6 +92,13 @@ editada unilateralmente.
   - Não há campo específico para o motivo da devolução. `motivo_correcao` é
     preenchido pelo autor da nova versão, e `observacao` é genérico. Decidir onde
     gravar o motivo.
+- **Adotado em `add-microscopy-opinion-review` (2026-12-10, a confirmar com a frente de
+  Laudo):** o parecer ganhou o status `DEVOLVIDO` (do parecer, não do caso), e o motivo fica
+  na nova coluna `motivo_devolucao`, junto com `revisado_por` e `revisado_em`. A devolução
+  conclui a ocorrência `APROVACAO` e abre nova ocorrência `MICROSCOPIA`. No reenvio, a nova
+  versão aponta para a devolvida (`versao_anterior_id`) e a devolvida passa a `SUBSTITUIDO`.
+  A fila do residente não distingue ainda o residente autor (item 3 da proposta): todos os
+  residentes veem o caso devolvido, como na D-007.
 - **Atenção ao nome:** o status de caso `DEVOLVIDO` já significa **devolução do
   material à unidade de origem** (CARE-RF021), decorrente de não conformidade.
   Para não confundir, a interface e o código devem tratar este retorno como
@@ -128,6 +136,9 @@ editada unilateralmente.
   `EM_MICROSCOPIA`.
 - **Decidir:** se o residente registra o recebimento (leitura da etiqueta) antes
   de abrir o caso, e se isso é parte desta rodada.
+- **Provisório (`add-microscopy-opinion-review`):** sem recebimento, o primeiro rascunho
+  salvo marca o início da ocorrência `MICROSCOPIA` (EM_ANDAMENTO); se o parecer for enviado
+  sem rascunho anterior, a ocorrência é iniciada e concluída no envio.
 
 ## D-006. Registro do parecer no AGHU
 
@@ -163,3 +174,23 @@ editada unilateralmente.
 - **Fora do change:** onde o patologista encontra casos `AGUARDANDO_APROVACAO` (vai
   para o change de revisão) e o recebimento na etapa (D-005).
 - **Referências:** roteiro, seções 6.2 e 1 (integrações provisórias); CARE-RF011.
+
+## D-008. Aprovação do parecer conclui o caso (MVP)
+
+- **Situação:** PROVISÓRIA. **Data:** 2026-12-10. **Origem:** responsável pela frente, para o
+  demo day; change `add-microscopy-opinion-review`.
+- **Decisão:** no MVP, a aprovação do parecer preliminar pelo patologista/preceptor
+  **conclui o caso**. Não há etapa separada de laudo final nem documento de laudo (RF025).
+- **Contrato (o que o Painel da Coordenação já espera):**
+  1. a ocorrência `APROVACAO` em `ap_casos_etapa` é concluída com data/hora (`concluida_em`);
+  2. a ocorrência `ARQUIVO` é aberta via `proxima_etapa` (`src/helpers/fluxo_helper.py`);
+  3. o status do caso passa a `LAUDO_CONCLUIDO`, atribuído explicitamente (não por
+     `STATUS_CASO_POR_ETAPA["ARQUIVO"]`, que daria `EM_ARQUIVAMENTO`);
+  4. o parecer aprovado (status `APROVADO`, com patologista e data/hora) é o laudo do caso;
+  5. o histórico recebe o evento "Laudo concluído" e a auditoria, a ação `LAUDO_CONCLUIDO`.
+- **Não é liberação no AGHU (D-006):** a liberação oficial continua manual, pelo
+  patologista, no AGHU. Nada é escrito no AGHU.
+- **Revisar quando:** a frente de Laudo definir o laudo final (texto próprio, conclusão
+  separada da aprovação, documento para impressão) ou o SAP validar o fluxo.
+- **Referências:** CARE-RF015, CARE-RF017; `openspec/changes/add-coordination-dashboard/design.md`
+  ("Dependências").
