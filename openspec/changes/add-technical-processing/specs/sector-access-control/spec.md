@@ -19,9 +19,10 @@ O catálogo SHALL conceder somente permissões explícitas para operações exis
 
 #### Scenario: Permissões da Macroscopia
 
-- **WHEN** uma identidade possui o perfil `PROFISSIONAL_MACROSCOPIA`, `MEDICO_RESIDENTE` ou `PATOLOGISTA_PRECEPTOR`
+- **WHEN** uma identidade possui o perfil `PROFISSIONAL_MACROSCOPIA` ou `MEDICO_RESIDENTE`
 - **THEN** o catálogo concede `macroscopia:registrar` e `macroscopia:concluir`
 - **AND** `COORDENACAO_ADMINISTRADOR` não recebe essas permissões de forma implícita
+- **AND** `PATOLOGISTA_PRECEPTOR` não recebe `macroscopia:registrar` nem `macroscopia:concluir` (decisão provisória da Dupla B em 09/12, pendente de validação final do SAP), mantendo correção do laudo e solicitação de revisão da peça
 
 #### Scenario: Recepcionista tenta assumir caso na Macroscopia
 

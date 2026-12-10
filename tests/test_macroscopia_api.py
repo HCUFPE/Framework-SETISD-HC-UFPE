@@ -137,12 +137,12 @@ def test_inicializacao_sincroniza_casos_sem_ocorrencias(tmp_path, monkeypatch):
 
 # --- 2. Permissões -----------------------------------------------------------------
 
-@pytest.mark.parametrize("username", ["macroscopia", "residente", "patologista"])
+@pytest.mark.parametrize("username", ["macroscopia", "residente"])
 def test_perfis_da_macroscopia_acessam_a_fila(client, username):
     assert client.get(FILA, headers=token(client, username)).status_code == 200
 
 
-@pytest.mark.parametrize("username", ["recepcionista", "processamento", "admin", "arquivo"])
+@pytest.mark.parametrize("username", ["recepcionista", "processamento", "admin", "arquivo", "patologista"])
 def test_perfis_sem_concessao_recebem_403(client, username):
     numero = receber(client)["numeroInterno"]
     cabecalho = token(client, username)
@@ -432,7 +432,7 @@ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
 def test_texto_ajustado_pelo_responsavel_e_gravado_como_confirmado(client):
     numero = clivado(client)
     texto = f"{numero}\n\nTexto revisado pelo staff antes de copiar para o AGHU."
-    corpo = client.post(CONCLUSAO, headers=token(client, "patologista"), json=formulario(numero, textoLaudo=texto)).json()
+    corpo = client.post(CONCLUSAO, headers=token(client, "residente"), json=formulario(numero, textoLaudo=texto)).json()
     assert corpo["registro"]["descricaoMacroscopica"] == texto
 
 

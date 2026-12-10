@@ -13,3 +13,23 @@ export function rotaDoCaso(
   if (opcoes.item) query.item = opcoes.item;
   return { path: `/casos/${numeroInterno}`, query };
 }
+
+const ROTAS_INICIAIS_POR_PERMISSAO: ReadonlyArray<readonly [permissao: string, rota: string]> = [
+  ['recepcao:receber', '/recepcao'],
+  ['seguranca:gerenciar', '/casos'],
+  ['microscopia:consultar', '/microscopia'],
+  ['macroscopia:registrar', '/macroscopia'],
+  ['processamento:registrar', '/processamento'],
+  ['casos:consultar', '/casos'],
+];
+
+/**
+ * Determina a tela principal de trabalho do usuário autenticado conforme suas permissões,
+ * recaindo em `/` apenas quando a conta não possui perfil com tela inicial atribuída.
+ */
+export function rotaInicialPorPermissoes(hasPermission: (permissao: string) => boolean): string {
+  for (const [permissao, rota] of ROTAS_INICIAIS_POR_PERMISSAO) {
+    if (hasPermission(permissao)) return rota;
+  }
+  return '/';
+}
