@@ -21,7 +21,7 @@ O `04-modelo-dados.md` já prevê a tabela `caso_etapa` para registrar cada pass
   - `macroscopia:registrar` (assumir caso, salvar rascunho, registrar clivagem);
   - `macroscopia:concluir` (concluir a etapa e encaminhar).
 
-  As duas são concedidas a `PROFISSIONAL_MACROSCOPIA`, `MEDICO_RESIDENTE` e `PATOLOGISTA_PRECEPTOR`. Em 18/11 o SAP confirmou que a macro é feita por 3 técnicos e 6 residentes, e que tudo passa pelo staff. A concessão a `TECNICO_PROCESSAMENTO` depende da validação do perfil amplo (ver Open Questions). `COORDENACAO_ADMINISTRADOR` não recebe curinga.
+  As duas são concedidas a `PROFISSIONAL_MACROSCOPIA` e `MEDICO_RESIDENTE` (decisão provisória da Dupla B em 09/12, PR #11, pendente de confirmação final do SAP na pauta consolidada), mantendo `PATOLOGISTA_PRECEPTOR` com `macroscopia:corrigir_laudo` e `macroscopia:solicitar_revisao`. Em 18/11 o SAP confirmou que a rotina da macro é feita por 3 técnicos e 6 residentes, e em 04/12 confirmou que o staff corrige o laudo macroscópico. A concessão a `TECNICO_PROCESSAMENTO` depende da validação do perfil amplo (ver Open Questions). `COORDENACAO_ADMINISTRADOR` não recebe curinga.
 - **Fila de trabalho da Macroscopia** (`GET /api/ap/macroscopia/fila`):
   - lista os casos com `etapaAtual = "MACROSCOPIA"` e ocorrência `PENDENTE` ou `EM_ANDAMENTO`;
   - mostra número interno, tipo de exame, código AGHU, paciente (nome e prontuário), procedimento/material, quantidade de amostras, urgência, data da solicitação e tempo na etapa;

@@ -68,7 +68,7 @@ const routes = [
     : []),
   {
     path: '/configuracoes',
-    name: 'Configuracoes',
+    name: 'Configurações',
     component: Configuracoes,
     meta: { requiresAuth: true, requiresPermission: 'seguranca:gerenciar', menu: 'configuracoes' },
   },

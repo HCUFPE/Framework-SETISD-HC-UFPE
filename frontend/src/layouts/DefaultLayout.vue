@@ -156,6 +156,8 @@ interface ItemMenu {
   /** Exibido apenas para usuários autenticados. */
   requerLogin?: boolean;
   permissao?: string;
+  /** Exibido apenas para administrador autenticado fora do modo mock. */
+  somenteAdminInstitucional?: boolean;
   contador?: number;
 }
 
@@ -182,14 +184,15 @@ const itens = computed<ItemMenu[]>(() => [
   { chave: 'microscopia', rotulo: 'Fila da Microscopia', para: '/microscopia', icone: EyeIcon, requerLogin: true, permissao: 'microscopia:consultar' },
   { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
   { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
-  { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'seguranca:gerenciar' },
+  { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'seguranca:gerenciar', somenteAdminInstitucional: true },
 ]);
 
 /** Itens permitidos para a sessão atual. */
 const itensVisiveis = computed(() =>
   itens.value.filter((item) =>
     (!item.requerLogin || authStore.isAuthenticated) &&
-    (!item.permissao || authStore.hasPermission(item.permissao)),
+    (!item.permissao || authStore.hasPermission(item.permissao)) &&
+    (!item.somenteAdminInstitucional || authStore.isAdmin),
   ),
 );
 
