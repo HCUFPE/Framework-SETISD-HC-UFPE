@@ -73,8 +73,8 @@ Não há fila nem setor de Citopatologia. Caminhos por tipo em `04-modelo-dados.
 - [ ] [TASK-020] Macroscopia: cassetes (quantidade definida aqui) e coloração especial do exame, de lista fechada (RF025).
 - [ ] [TASK-021] Processamento HP/HD: recebi, técnico, lâminas por bloco (1 HE + especiais, "+ Lâmina"), totais calculados e "Encaminhar à Microscopia" com a data de saída (RF026, UC015).
 - [ ] [TASK-022] Processamento – citologia: campos das abas CG e CCV (RF026, UC016).
-- [ ] [TASK-023] IHQ – rotina técnica: blocos, anticorpos, responsável, lâminas e situação (RF013, UC017).
-- [ ] [TASK-024] Microscopia: laudo (inclusive do IHQ, UC018, e do CCV com citopatologista e data de digitação) e complementos com quantidade de lâminas novas e data de conclusão (RF013, RF014, RF023).
+- [x] [TASK-023] IHQ – rotina técnica: blocos, anticorpos, responsável, lâminas e situação (RF013, UC017).
+- [x] [TASK-024] Microscopia: laudo (inclusive do IHQ, UC018, e do CCV com citopatologista e data de digitação) e complementos com quantidade de lâminas novas e data de conclusão (RF013, RF014, RF023).
 
 ## 5. Critérios de Verificação Global
 - [ ] 100% de cobertura em rotas de autenticação.
