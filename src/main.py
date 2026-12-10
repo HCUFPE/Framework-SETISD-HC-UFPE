@@ -150,6 +150,7 @@ from .routers import (
     auth,
     documentos,
     health,
+    ihq,
     macroscopia,
     mascaras,
     microscopy,
@@ -166,6 +167,7 @@ app.include_router(reception.router)
 app.include_router(macroscopia.router)
 app.include_router(mascaras.router)
 app.include_router(processamento.router)
+app.include_router(ihq.router)
 app.include_router(microscopy.router)
 app.include_router(documentos.router)
 app.include_router(solicitacao.router)

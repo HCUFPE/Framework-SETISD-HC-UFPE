@@ -20,6 +20,7 @@ const ROTAS_INICIAIS_POR_PERMISSAO: ReadonlyArray<readonly [permissao: string, r
   ['microscopia:consultar', '/microscopia'],
   ['macroscopia:registrar', '/macroscopia'],
   ['processamento:registrar', '/processamento'],
+  ['ihq:registrar', '/ihq'],
   ['casos:consultar', '/casos'],
 ];
 

@@ -241,9 +241,11 @@ export interface ItemMaterial {
 
 /** Passagem do caso por uma etapa (`caso_etapa`). */
 export interface CasoEtapa {
+  id?: number;
   etapa: EtapaCodigo;
   sequencia: number;
   status: StatusEtapaCaso;
+  codigoInternoIhq?: string;
   iniciadaEm?: string;
   concluidaEm?: string;
   responsavelInicio?: Responsavel;
@@ -288,8 +290,11 @@ export interface ExameIhq {
   anticorpos: string[];
   laboratorioExterno?: string;
   resultadoTecnico?: string;
+  observacaoTecnica?: string | null;
+  concluidaTecnicamenteEm?: string | null;
   observacao?: string;
   cancelamento?: Cancelamento;
+  rodadas?: RodadaIhqResumo[];
 }
 
 /** Não conformidade (`nao_conformidade`). */
@@ -877,4 +882,83 @@ export interface ItemFilaMicroscopia {
   urgente: boolean;
   /** Data/hora de entrada na etapa atual (ISO). */
   etapaAtualDesde: string;
+}
+
+// --- Imuno-histoquímica (change add-ihq-execution) ---------------------------------------
+
+/** Filtro de situação da fila da IHQ (`GET /api/ap/ihq/fila?situacao=`). */
+export type SituacaoFilaIhq =
+  | 'TODAS'
+  | 'SOLICITADA'
+  | 'EM_EXECUCAO_INTERNA'
+  | 'AGUARDANDO_EXTERNO'
+  | 'RESULTADO_RECEBIDO';
+
+export interface FiltrosFilaIhq {
+  situacao?: SituacaoFilaIhq;
+  somenteUrgentes?: boolean;
+  busca?: string;
+}
+
+export interface AnticorpoRodadaResumo {
+  id: number;
+  rodadaIhqId: number;
+  anticorpoId: number;
+  nome: string;
+  sigla: string | null;
+  disponibilidadeVerificada: 'INTERNO' | 'EXTERNO';
+  observacaoTecnica: string | null;
+  status: 'SOLICITADO' | 'EXECUTADO' | 'PENDENTE' | 'CANCELADO';
+}
+
+export interface RodadaIhqResumo {
+  id: number;
+  codigoInternoIhq: string;
+  numeroRodada: number;
+  viaExecucao: 'INTERNA' | 'EXTERNA';
+  laboratorioExternoId: number | null;
+  laboratorioExternoNome: string | null;
+  blocosSelecionados: string[];
+  status: 'PLANEJADA' | 'EM_EXECUCAO' | 'AGUARDANDO_RESULTADO' | 'CONCLUIDA' | 'CANCELADA';
+  responsavel: Responsavel | null;
+  iniciadaEm: string | null;
+  enviadaEm: string | null;
+  recebidaEm: string | null;
+  concluidaEm: string | null;
+  observacao: string | null;
+  criadoEm: string;
+  atualizadoEm: string;
+  anticorpos: AnticorpoRodadaResumo[];
+}
+
+/** Linha da fila da IHQ: unidade de trabalho por exame (`IH-XXXX/26`). */
+export interface ItemFilaIhq {
+  codigoInternoIhq: string;
+  casoNumero: string;
+  tipoExameOrigem: TipoCasoPrincipal;
+  statusCaso: StatusCaso;
+  status: Exclude<StatusExameIhq, 'CANCELADA' | 'RETORNADA_MICROSCOPIA' | 'RESULTADO_REGISTRADO'>;
+  solicitacaoAghuCodigo: string;
+  codigoSolicitacaoCaso: string;
+  nomePaciente: string;
+  prontuario: string;
+  procedimento: string;
+  urgente: boolean;
+  recebidaEm: string;
+  quantidadeBlocos: number;
+  possuiBlocos: boolean;
+  quantidadeRodadas: number;
+  anticorpos: string[];
+  laboratorioExterno: string | null;
+  iniciadaEm: string | null;
+  responsavel: Responsavel | null;
+}
+
+/** Resposta de `POST /api/ap/ihq/chegadas`; `registrada = false` quando já estava em andamento. */
+export interface ResultadoChegadaIhq {
+  registrada: boolean;
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  assumidoPor?: Responsavel | null;
+  caso: CasoAp;
 }

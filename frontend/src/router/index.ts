@@ -22,6 +22,7 @@ import MacroscopiaCaso from '../views/ap/MacroscopiaCaso.vue';
 import MascarasTexto from '../views/ap/MascarasTexto.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
+import IhqFila from '../views/ap/IhqFila.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
 
 declare module 'vue-router' {
@@ -136,6 +137,12 @@ const routes = [
     component: ProcessamentoCaso,
     props: true,
     meta: { requiresAuth: true, requiresPermission: 'processamento:registrar', menu: 'processamento' },
+  },
+  {
+    path: '/ihq',
+    name: 'Fila da IHQ',
+    component: IhqFila,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:registrar', menu: 'ihq' },
   },
 ];
 

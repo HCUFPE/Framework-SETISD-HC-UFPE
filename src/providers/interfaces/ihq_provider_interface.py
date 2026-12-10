@@ -47,5 +47,38 @@ class IhqProviderInterface(ABC):
         """Busca itens de material em consulta única e filtra `BLOCO`/`CELL_BLOCK` ativos em Python."""
 
     @abstractmethod
+    async def listar_fila(
+        self,
+        *,
+        status_excluidos_exame: Sequence[str],
+        status_excluidos_caso: Sequence[str],
+        situacao: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista exames IHQ ativos em SQL com blocos, rodadas e ocorrências carregados em lote."""
+
+    @abstractmethod
+    async def buscar_item_material(self, codigo: str) -> dict[str, Any] | None:
+        """Busca item ativo de `ap_itens_material` pelo código opaco para resolução de chegada."""
+
+    @abstractmethod
+    async def buscar_exames_por_solicitacao_codigo(
+        self, codigo_solicitacao: str
+    ) -> list[dict[str, Any]]:
+        """Lista exames IHQ vinculados a um código de solicitação AGHU."""
+
+    @abstractmethod
+    async def atualizar_status_exame(
+        self,
+        codigo_interno_ihq: str,
+        novo_status: str,
+        *,
+        status_esperado: str | None = None,
+        concluida_tecnicamente_em: str | None = None,
+        observacao_tecnica: str | None = None,
+        atualizar_conclusao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Atualiza `ap_exames_ihq.status` (e payload) na sessão corrente; condicional se `status_esperado` vier."""
+
+    @abstractmethod
     async def sincronizar_ihqs_legadas(self) -> int:
         """Garante catálogos provisórios e normaliza idempotentemente as 3 IHQs da demo em dev/test."""

@@ -16,7 +16,9 @@ import type {
   ConfirmarEntradaInput,
   DevolucaoDetalhada,
   ExameIhq,
+  FiltrosFilaIhq,
   CorrecaoLaudoInput,
+  ItemFilaIhq,
   ItemFilaMacroscopia,
   MascaraInput,
   MascaraTexto,
@@ -32,6 +34,7 @@ import type {
   RegistroMacroscopiaInput,
   Responsavel,
   ResultadoBuscaCasos,
+  ResultadoChegadaIhq,
   ResultadoChegadaMacroscopia,
   ResultadoNaoConformidadeMacroscopia,
   SituacaoDevolucao,
@@ -165,4 +168,12 @@ export interface MascaraService {
 export interface MicroscopiaService {
   /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
   listarFila(): Promise<ItemFilaMicroscopia[]>;
+}
+
+/** Bancada de Imuno-histoquímica: fila por exame (`IH-XXXX/26`) e registro de chegada. */
+export interface IhqService {
+  /** Exames IHQ ativos ordenados por urgência e data de recebimento mais antiga. */
+  listarFila(filtros?: FiltrosFilaIhq): Promise<ItemFilaIhq[]>;
+  /** Assume o exame pelo código IH, caso de origem, item material ou etiqueta AGHU. */
+  registrarChegada(codigo: string, usuario: Responsavel): Promise<ResultadoChegadaIhq>;
 }

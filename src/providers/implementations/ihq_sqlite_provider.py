@@ -6,9 +6,11 @@ import json
 import re
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from ...helpers.caso_etapa_helper import STATUS_ATIVOS
 from ...helpers.ihq_helper import TIPOS_BLOCO_IHQ
 from ...models.ap_caso_etapa import ApCasoEtapa
 from ...models.ap_ihq import (
@@ -17,7 +19,7 @@ from ...models.ap_ihq import (
     ApRodadaIhq,
     ApRodadaIhqAnticorpo,
 )
-from ...models.ap_reception import ApExameIhq, ApItemMaterial
+from ...models.ap_reception import ApCaso, ApExameIhq, ApItemMaterial, ApSolicitacao
 from ..interfaces.ihq_provider_interface import IhqProviderInterface
 
 
@@ -304,6 +306,177 @@ class IhqSqliteProvider(IhqProviderInterface):
                 blocos, key=lambda b: (str(b.get("criadoEm") or ""), b["codigo"])
             )
         return por_caso
+
+    async def listar_fila(
+        self,
+        *,
+        status_excluidos_exame: Sequence[str],
+        status_excluidos_caso: Sequence[str],
+        situacao: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Carrega fila da IHQ filtrando `ap_exames_ihq.status` em SQL e relações em lote (sem N+1)."""
+        sol_caso_alias = aliased(ApSolicitacao)
+        filtros = [
+            ApExameIhq.status.not_in(list(status_excluidos_exame)),
+            ApCaso.status.not_in(list(status_excluidos_caso)),
+        ]
+        if situacao:
+            filtros.append(ApExameIhq.status == situacao)
+
+        resultado = await self.session.execute(
+            select(ApExameIhq, ApCaso, ApSolicitacao, sol_caso_alias)
+            .join(ApCaso, ApCaso.numero_interno == ApExameIhq.caso_numero)
+            .outerjoin(ApSolicitacao, ApSolicitacao.id == ApExameIhq.solicitacao_id)
+            .outerjoin(sol_caso_alias, sol_caso_alias.id == ApCaso.solicitacao_id)
+            .where(*filtros)
+            .order_by(ApExameIhq.codigo_interno.asc())
+        )
+        linhas = resultado.all()
+        if not linhas:
+            return []
+
+        codigos_ihq = [exame.codigo_interno for exame, _, _, _ in linhas]
+        casos_numeros = [caso.numero_interno for _, caso, _, _ in linhas]
+
+        blocos_por_caso = await self.listar_blocos_ativos_por_casos(casos_numeros)
+        rodadas_por_exame = await self.listar_rodadas_por_exames(codigos_ihq)
+
+        ocorrencias_result = await self.session.execute(
+            select(ApCasoEtapa)
+            .where(
+                ApCasoEtapa.etapa == "IHQ",
+                ApCasoEtapa.status.in_(STATUS_ATIVOS),
+                ApCasoEtapa.codigo_interno_ihq.in_(codigos_ihq),
+            )
+            .order_by(ApCasoEtapa.sequencia.desc())
+        )
+        ocorrencia_por_ihq: dict[str, dict[str, Any]] = {}
+        for oc in ocorrencias_result.scalars().all():
+            if not oc.codigo_interno_ihq or oc.codigo_interno_ihq in ocorrencia_por_ihq:
+                continue
+            ocorrencia_por_ihq[oc.codigo_interno_ihq] = {
+                "id": oc.id,
+                "etapa": oc.etapa,
+                "sequencia": oc.sequencia,
+                "status": oc.status,
+                "codigoInternoIhq": oc.codigo_interno_ihq,
+                "iniciadaEm": oc.iniciada_em,
+                "responsavelInicio": json.loads(oc.responsavel_inicio)
+                if oc.responsavel_inicio
+                else None,
+            }
+
+        itens: list[dict[str, Any]] = []
+        for exame, caso, sol_ihq, sol_caso in linhas:
+            rodadas = rodadas_por_exame.get(exame.codigo_interno, [])
+            caso_payload = json.loads(caso.payload) if caso.payload else {}
+            caso_payload.update(
+                {
+                    "numeroInterno": caso.numero_interno,
+                    "tipoExame": caso.tipo_exame,
+                    "status": caso.status,
+                    "dataEntradaSap": caso.data_entrada,
+                }
+            )
+            sol_ihq_payload = json.loads(sol_ihq.payload) if sol_ihq and sol_ihq.payload else {}
+            if sol_ihq is not None:
+                sol_ihq_payload["id"] = sol_ihq.id
+                sol_ihq_payload["codigoSolicitacao"] = sol_ihq.codigo_solicitacao
+                sol_ihq_payload["dataSolicitacao"] = sol_ihq.data_solicitacao
+            sol_caso_payload = json.loads(sol_caso.payload) if sol_caso and sol_caso.payload else {}
+            if sol_caso is not None:
+                sol_caso_payload["id"] = sol_caso.id
+                sol_caso_payload["codigoSolicitacao"] = sol_caso.codigo_solicitacao
+                sol_caso_payload["dataSolicitacao"] = sol_caso.data_solicitacao
+
+            itens.append(
+                {
+                    "exame": _exame_base_payload(exame, rodadas),
+                    "caso": caso_payload,
+                    "solicitacaoIhq": sol_ihq_payload,
+                    "solicitacaoCaso": sol_caso_payload,
+                    "blocos": blocos_por_caso.get(caso.numero_interno, []),
+                    "ocorrencia": ocorrencia_por_ihq.get(exame.codigo_interno),
+                }
+            )
+        return itens
+
+    async def buscar_item_material(self, codigo: str) -> dict[str, Any] | None:
+        """Busca item ativo de `ap_itens_material` pelo código normalizado."""
+        item = await self.session.get(ApItemMaterial, codigo.strip().upper())
+        if item is None:
+            return None
+        dados = json.loads(item.payload) if item.payload else {}
+        if dados.get("removidoEm"):
+            return None
+        return {
+            "codigo": item.codigo,
+            "casoNumero": item.caso_numero,
+            "codigoPai": item.codigo_pai,
+            "tipoItem": dados.get("tipoItem"),
+        }
+
+    async def buscar_exames_por_solicitacao_codigo(
+        self, codigo_solicitacao: str
+    ) -> list[dict[str, Any]]:
+        """Lista exames IHQ cuja solicitação AGHU corresponde ao código informado."""
+        codigo = codigo_solicitacao.strip().upper()
+        resultado = await self.session.execute(
+            select(ApExameIhq)
+            .join(ApSolicitacao, ApSolicitacao.id == ApExameIhq.solicitacao_id)
+            .where(ApSolicitacao.codigo_solicitacao == codigo)
+            .order_by(ApExameIhq.codigo_interno.asc())
+        )
+        exames = list(resultado.scalars().all())
+        rodadas_mapa = await self.listar_rodadas_por_exames([e.codigo_interno for e in exames])
+        return [
+            _exame_base_payload(exame, rodadas_mapa.get(exame.codigo_interno, []))
+            for exame in exames
+        ]
+
+    async def atualizar_status_exame(
+        self,
+        codigo_interno_ihq: str,
+        novo_status: str,
+        *,
+        status_esperado: str | None = None,
+        concluida_tecnicamente_em: str | None = None,
+        observacao_tecnica: str | None = None,
+        atualizar_conclusao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Atualiza status (e opcionalmente conclusão técnica) mantendo `payload` sincronizado."""
+        codigo = codigo_interno_ihq.strip().upper()
+        registro = await self.session.get(ApExameIhq, codigo)
+        if registro is None:
+            return None
+        if status_esperado is not None and registro.status != status_esperado:
+            return None
+
+        payload = json.loads(registro.payload) if registro.payload else {}
+        payload["codigoInternoIhq"] = codigo
+        payload["status"] = novo_status
+        valores: dict[str, Any] = {"status": novo_status}
+        if atualizar_conclusao:
+            valores["concluida_tecnicamente_em"] = concluida_tecnicamente_em
+            valores["observacao_tecnica"] = observacao_tecnica
+            if concluida_tecnicamente_em is not None:
+                payload["concluidaTecnicamenteEm"] = concluida_tecnicamente_em
+            if observacao_tecnica is not None:
+                payload["observacaoTecnica"] = observacao_tecnica
+        valores["payload"] = _dump(payload)
+
+        filtros = [ApExameIhq.codigo_interno == codigo]
+        if status_esperado is not None:
+            filtros.append(ApExameIhq.status == status_esperado)
+
+        resultado = await self.session.execute(
+            update(ApExameIhq).where(*filtros).values(**valores)
+        )
+        if resultado.rowcount != 1:
+            return None
+        await self.session.refresh(registro)
+        rodadas = await self.listar_rodadas(codigo)
+        return _exame_base_payload(registro, rodadas)
 
     async def sincronizar_ihqs_legadas(self) -> int:
         """Normaliza catálogos provisórios e os 3 exames IHQ legados da demo em dev/test."""

@@ -21,6 +21,7 @@ import {
   type AghuService,
   type AuditoriaService,
   type CasoService,
+  type IhqService,
   type MacroscopiaService,
   type MascaraService,
   type MicroscopiaService,
@@ -155,5 +156,17 @@ export const mascaraServiceHttp: MascaraService = {
   criar: (input) => requisicao(() => api.post('/api/ap/mascaras', input)),
   atualizar: (id, input) => requisicao(() => api.put(`/api/ap/mascaras/${id}`, input)),
   alterarSituacao: (id, ativo) => requisicao(() => api.patch(`/api/ap/mascaras/${id}/situacao`, { ativo })),
+};
+
+/** Fila e chegada da IHQ: códigos com barra sempre em query ou corpo, nunca no path. */
+export const ihqServiceHttp: IhqService = {
+  listarFila: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.situacao && filtros.situacao !== 'TODAS') params.situacao = filtros.situacao;
+    if (filtros.somenteUrgentes) params.somenteUrgentes = true;
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    return requisicao(() => api.get('/api/ap/ihq/fila', { params }));
+  },
+  registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/ihq/chegadas', { codigo })),
 };
 
