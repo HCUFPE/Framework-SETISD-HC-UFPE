@@ -936,7 +936,7 @@ export interface ItemFilaIhq {
   codigoInternoIhq: string;
   casoNumero: string;
   tipoExameOrigem: TipoCasoPrincipal;
-  statusCaso: StatusCaso;
+  statusCasoOrigem: StatusCaso;
   status: Exclude<StatusExameIhq, 'CANCELADA' | 'RETORNADA_MICROSCOPIA' | 'RESULTADO_REGISTRADO'>;
   solicitacaoAghuCodigo: string;
   codigoSolicitacaoCaso: string;
@@ -949,7 +949,12 @@ export interface ItemFilaIhq {
   possuiBlocos: boolean;
   quantidadeRodadas: number;
   anticorpos: string[];
+  quantidadeAnticorpos: number;
   laboratorioExterno: string | null;
+  /** Dias desde o envio da rodada externa aberta; só em `AGUARDANDO_EXTERNO`. */
+  diasAguardandoExterno: number | null;
+  /** Retorno padronizado da ocorrência `IHQ` ativa (ex.: ampliação futura). */
+  retorno: RetornoEtapa | null;
   iniciadaEm: string | null;
   responsavel: Responsavel | null;
 }

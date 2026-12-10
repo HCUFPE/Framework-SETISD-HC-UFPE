@@ -70,6 +70,8 @@ const CATALOGO_ANTICORPOS_MOCK: AnticorpoCatalogo[] = [
 let proximoIdRodadaMock = 100;
 let proximoIdAnticorpoRodadaMock = 1000;
 
+const RODADAS_ABERTAS = new Set<RodadaIhqResumo['status']>(['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO']);
+
 function blocosAtivosDoCaso(caso: CasoAp): BlocoDisponivelIhq[] {
   return achatarMateriais(caso.materiais)
     .filter(
@@ -164,6 +166,17 @@ function contarBlocosAtivos(caso: CasoAp): number {
       (item.tipoItem === 'BLOCO' || item.tipoItem === 'CELL_BLOCK') &&
       item.status !== 'DESCARTADO_CONFORME_REGRA',
   ).length;
+}
+
+/** Dias desde o envio da rodada externa aberta (espelha `diasAguardandoExterno` do backend). */
+function diasAguardandoExterno(ihq: ExameIhq): number | null {
+  if (ihq.status !== 'AGUARDANDO_EXTERNO') return null;
+  const rodada = [...(ihq.rodadas ?? [])]
+    .reverse()
+    .find((r) => r.viaExecucao === 'EXTERNA' && r.status === 'AGUARDANDO_RESULTADO');
+  const envio = rodada?.enviadaEm ?? rodada?.iniciadaEm;
+  if (!envio) return null;
+  return Math.max(0, Math.floor((Date.now() - new Date(envio).getTime()) / 86_400_000));
 }
 
 function extrairCodigoAghu(leitura: string): string {
@@ -288,7 +301,7 @@ export const ihqServiceMock: IhqService = {
           codigoInternoIhq: ihq.codigoInternoIhq,
           casoNumero: caso.numeroInterno,
           tipoExameOrigem: caso.tipoExame,
-          statusCaso: caso.status,
+          statusCasoOrigem: caso.status,
           status: ihq.status as ItemFilaIhq['status'],
           solicitacaoAghuCodigo: ihq.solicitacaoAghuCodigo,
           codigoSolicitacaoCaso: caso.solicitacao.codigoSolicitacao,
@@ -301,7 +314,10 @@ export const ihqServiceMock: IhqService = {
           possuiBlocos: quantidadeBlocos > 0,
           quantidadeRodadas: ihq.rodadas?.length ?? 0,
           anticorpos: [...(ihq.anticorpos ?? [])],
+          quantidadeAnticorpos: ihq.anticorpos?.length ?? 0,
           laboratorioExterno: ihq.laboratorioExterno ?? null,
+          diasAguardandoExterno: diasAguardandoExterno(ihq),
+          retorno: null,
           iniciadaEm: ocorrencia?.iniciadaEm ?? null,
           responsavel: ocorrencia?.responsavelInicio ?? null,
         };
@@ -347,6 +363,13 @@ export const ihqServiceMock: IhqService = {
       throw new ServiceError(
         409,
         `O exame ${ihq.codigoInternoIhq} está em status ${ihq.status} e não aceita registro de chegada.`,
+      );
+    }
+
+    if (ihq.status === 'SOLICITADA' && contarBlocosAtivos(caso) === 0) {
+      throw new ServiceError(
+        409,
+        `O exame ${ihq.codigoInternoIhq} está aguardando blocos do HP: o caso ${caso.numeroInterno} ainda não possui bloco ativo. Registre a chegada após o Processamento.`,
       );
     }
 
@@ -432,8 +455,15 @@ export const ihqServiceMock: IhqService = {
     if (!anticorposSelecionados.length || anticorposSelecionados.length !== new Set(input.anticorpoIds).size) {
       throw new ServiceError(422, 'Selecione apenas anticorpos ativos do catálogo.');
     }
-    const agora = agoraIso();
     const rodadas = (ihq.rodadas ??= []);
+    const abertas = rodadas.filter((r) => RODADAS_ABERTAS.has(r.status));
+    if (abertas.length) {
+      throw new ServiceError(
+        422,
+        `Conclua a rodada ${abertas.map((r) => r.numeroRodada).join(', ')} do exame ${ihq.codigoInternoIhq} antes de iniciar outra rodada.`,
+      );
+    }
+    const agora = agoraIso();
     const rodadaId = ++proximoIdRodadaMock;
     const rodada: RodadaIhqResumo = {
       id: rodadaId,

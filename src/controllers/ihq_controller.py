@@ -1,5 +1,6 @@
 """Controller da fila e chegada da bancada de Imuno-histoquímica (`/api/ap/ihq`)."""
 
+from datetime import datetime, timezone
 import unicodedata
 from typing import Any
 
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
+from ..helpers.caso_etapa_helper import ler_retorno
 from ..helpers.ihq_helper import (
     STATUS_ANTICORPO_PENDENTES_CONCLUSAO,
     STATUS_EXAME_ENCERRADOS,
@@ -39,7 +41,32 @@ def _normalizar_busca(texto: str) -> str:
     return sem_acentos.upper()
 
 
-def _item_fila_ihq(registro: dict[str, Any]) -> dict[str, Any]:
+def _dias_desde(instante: str | None, agora: datetime) -> int | None:
+    """Dias inteiros decorridos desde um instante ISO 8601; None se ausente ou inválido."""
+    if not instante:
+        return None
+    try:
+        inicio = datetime.fromisoformat(str(instante).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if inicio.tzinfo is None:
+        inicio = inicio.replace(tzinfo=timezone.utc)
+    return max(0, (agora - inicio).days)
+
+
+def _envio_externo_aberto(rodadas: list[dict[str, Any]]) -> str | None:
+    """Data de envio da rodada externa mais recente ainda aguardando resultado."""
+    return next(
+        (
+            r.get("enviadaEm") or r.get("iniciadaEm")
+            for r in reversed(rodadas)
+            if r.get("viaExecucao") == "EXTERNA" and r.get("status") == "AGUARDANDO_RESULTADO"
+        ),
+        None,
+    )
+
+
+def _item_fila_ihq(registro: dict[str, Any], agora: datetime | None = None) -> dict[str, Any]:
     """Projeta linha consolidada de `GET /api/ap/ihq/fila` no formato camelCase."""
     exame = registro["exame"]
     caso = registro["caso"]
@@ -69,7 +96,7 @@ def _item_fila_ihq(registro: dict[str, Any]) -> dict[str, Any]:
         "codigoInternoIhq": exame["codigoInternoIhq"],
         "casoNumero": caso["numeroInterno"],
         "tipoExameOrigem": caso["tipoExame"],
-        "statusCaso": caso["status"],
+        "statusCasoOrigem": caso["status"],
         "status": exame["status"],
         "solicitacaoAghuCodigo": exame.get("solicitacaoAghuCodigo")
         or sol_ihq.get("codigoSolicitacao")
@@ -84,7 +111,14 @@ def _item_fila_ihq(registro: dict[str, Any]) -> dict[str, Any]:
         "possuiBlocos": len(blocos) > 0,
         "quantidadeRodadas": len(rodadas),
         "anticorpos": anticorpos,
+        "quantidadeAnticorpos": len(anticorpos),
         "laboratorioExterno": laboratorio_externo,
+        "diasAguardandoExterno": (
+            _dias_desde(_envio_externo_aberto(rodadas), agora or datetime.now(timezone.utc))
+            if exame["status"] == "AGUARDANDO_EXTERNO"
+            else None
+        ),
+        "retorno": ler_retorno(ocorrencia.get("observacao")) if ocorrencia else None,
         "iniciadaEm": ocorrencia.get("iniciadaEm") if ocorrencia else None,
         "responsavel": ocorrencia.get("responsavelInicio") if ocorrencia else None,
     }
@@ -123,7 +157,8 @@ class IhqController:
             status_excluidos_caso=tuple(STATUS_FORA_DA_FILA),
             situacao=None if situacao == "TODAS" else situacao,
         )
-        itens = [_item_fila_ihq(registro) for registro in registros]
+        agora = datetime.now(timezone.utc)
+        itens = [_item_fila_ihq(registro, agora) for registro in registros]
         if somente_urgentes:
             itens = [item for item in itens if item["urgente"]]
         if busca and busca.strip():
@@ -276,6 +311,20 @@ class IhqController:
                     "e não aceita registro de chegada."
                 ),
             )
+
+        if exame["status"] == "SOLICITADA":
+            blocos = (await self.ihq.listar_blocos_ativos_por_casos([numero_caso])).get(
+                numero_caso, []
+            )
+            if not blocos:
+                # IHQ-0019: sem bloco ativo do HP não há material físico para a bancada.
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"O exame {codigo_ihq} está aguardando blocos do HP: o caso {numero_caso} "
+                        "ainda não possui bloco ativo. Registre a chegada após o Processamento."
+                    ),
+                )
 
         if exame["status"] != "SOLICITADA":
             ocorrencia_ativa = await self.etapas.buscar_ocorrencia_ativa(
@@ -551,6 +600,16 @@ class IhqController:
         anticorpo_ids = await self._validar_anticorpos_ativos(entrada.get("anticorpoIds") or [])
 
         rodadas_atuais = await self.ihq.listar_rodadas(codigo_ihq)
+        abertas = [r for r in rodadas_atuais if r["status"] in STATUS_RODADA_ABERTAS]
+        if abertas:
+            # IHQ-0018: as rodadas são sequenciais; a seguinte só começa após encerrar a anterior.
+            numeros = ", ".join(str(r["numeroRodada"]) for r in abertas)
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Conclua a rodada {numeros} do exame {codigo_ihq} antes de iniciar outra rodada."
+                ),
+            )
         proximo_numero = max((r["numeroRodada"] for r in rodadas_atuais), default=0) + 1
         responsavel = responsavel_autenticado(usuario)
         agora = agora_iso()

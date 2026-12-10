@@ -9,6 +9,18 @@ Registra decisões provisórias e alinhamentos pendentes do módulo de IHQ (Dupl
 | IHQ-D03 | Leitura de `tipoItem`/`origem` no `payload` de `ap_itens_material` em lote | DECIDIDA (alinhar promoção futura com Dupla A) |
 | IHQ-D04 | Separação técnica (bancada IHQ) × médica (laudo próprio da IHQ) | PROVISÓRIA (aguarda perguntas 1 e 2 ao SAP) |
 | IHQ-D05 | Módulo genérico `/api/ap/documentos` com `documentos:consultar` | PROVISÓRIA (aguarda pergunta 10 ao SAP) |
+| IHQ-D06 | `IH-0002/26` da demo bloqueada para conclusão até o fluxo externo | DECIDIDA (até `IHQ-0004`) |
+| IHQ-D07 | Rodadas sequenciais e chegada condicionada a bloco ativo do HP | DECIDIDA (cards IHQ-0002/0003/0005) |
+| IHQ-D08 | Cancelamento encerra rodadas abertas e a ocorrência `IHQ` | DECIDIDA |
+
+## Detalhamento das decisões IHQ-D06 a IHQ-D08
+
+- **IHQ-D06:** a rodada externa de `IH-0002/26` permanece `AGUARDANDO_RESULTADO`, e a conclusão técnica responde `422` enquanto houver rodada aberta. O recebimento do resultado externo, com anexo do PDF, pertence a `add-ihq-external-lab` (`IHQ-0004`). Até lá, roteiros de teste não devem tentar concluir `IH-0002/26`. O caso `HP-0006/26` já segue na fila da Microscopia (IHQ-D01).
+- **IHQ-D07:**
+  - nova rodada só pode ser criada sem outra rodada aberta (`422`);
+  - a chegada de IHQ `SOLICITADA` exige bloco ativo do caso de origem (`409` "aguardando blocos do HP");
+  - a fila mostra o selo "Aguardando blocos do HP" enquanto o caso não tiver blocos.
+- **IHQ-D08:** o cancelamento da IHQ (`casos:cancelar`) move as rodadas abertas para `CANCELADA` e dispensa a ocorrência `IHQ` com a observação `EXAME_CANCELADO`, na mesma transação e com auditoria. O caso de origem não é alterado. A interrupção a partir da bancada continua pendente da pergunta 8 ao SAP (`IHQ-0007`).
 
 ## Alinhamentos técnicos entre duplas
 

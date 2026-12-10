@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ...helpers.caso_etapa_helper import STATUS_ATIVOS
-from ...helpers.ihq_helper import TIPOS_BLOCO_IHQ
+from ...helpers.ihq_helper import STATUS_RODADA_ABERTAS, TIPOS_BLOCO_IHQ
 from ...models.ap_caso_etapa import ApCasoEtapa
 from ...models.ap_ihq import (
     ApAnticorpo,
@@ -49,6 +49,8 @@ LABORATORIOS_DEMO: tuple[str, ...] = (LAB_AC_CAMARGO, LAB_DEMO_FICTICIO)
 
 _AUTORIA_SISTEMA = {"login": "sistema", "nome": "Carga inicial de desenvolvimento"}
 _RESPONSAVEL_IHQ_DEMO = {"login": "nadia.quintela", "nome": "Nádia Quintela"}
+# Status de caso anteriores à IHQ-D01, em que o HP ficava parado durante a IHQ.
+STATUS_CASO_IHQ_LEGADOS: tuple[str, ...] = ("EM_IHQ", "IHQ_AGUARDANDO_EXTERNO")
 _ROTULO_BLOCO_LEGADO = re.compile(r"^BLOCO\s+(?P<rotulo>[A-Z]+\d*)$", re.IGNORECASE)
 
 
@@ -594,6 +596,35 @@ class IhqSqliteProvider(IhqProviderInterface):
             await self.session.refresh(rodada)
         return await self.buscar_rodada(rodada_id)
 
+    async def cancelar_rodadas_abertas(
+        self, codigo_interno_ihq: str, *, agora: str
+    ) -> list[dict[str, Any]]:
+        """Cancela rodadas `PLANEJADA`/`EM_EXECUCAO`/`AGUARDANDO_RESULTADO` (cancelamento do exame)."""
+        codigo = codigo_interno_ihq.strip().upper()
+        abertas = [
+            rodada
+            for rodada in await self.listar_rodadas(codigo)
+            if rodada["status"] in STATUS_RODADA_ABERTAS
+        ]
+        if not abertas:
+            return []
+        await self.session.execute(
+            update(ApRodadaIhq)
+            .where(
+                ApRodadaIhq.codigo_interno_ihq == codigo,
+                ApRodadaIhq.status.in_(STATUS_RODADA_ABERTAS),
+            )
+            .values(status="CANCELADA", atualizado_em=agora)
+        )
+        await self.session.flush()
+        for rodada in (
+            await self.session.execute(
+                select(ApRodadaIhq).where(ApRodadaIhq.id.in_([r["id"] for r in abertas]))
+            )
+        ).scalars():
+            await self.session.refresh(rodada)
+        return abertas
+
     async def sincronizar_resumo_exame(
         self,
         codigo_interno_ihq: str,
@@ -660,6 +691,72 @@ class IhqSqliteProvider(IhqProviderInterface):
         await self.session.refresh(registro)
         rodadas = await self.listar_rodadas(codigo)
         return _exame_base_payload(registro, rodadas)
+
+    async def _liberar_hp_legado_para_microscopia(self, casos_com_ihq: Sequence[str]) -> int:
+        """Aplica IHQ-D01 aos casos da carga antiga parados em `EM_IHQ`/`IHQ_AGUARDANDO_EXTERNO`.
+
+        O HP segue para a Microscopia em paralelo à IHQ: o caso passa a `EM_MICROSCOPIA`,
+        ganha uma ocorrência `MICROSCOPIA` pendente (entrada = fim do Processamento) e a
+        ocorrência `IHQ` vinculada ao exame permanece aberta. Idempotente: só atua sobre
+        casos ainda nos status legados, como já ocorre com `HP-0005/26` na carga demo.
+        """
+        if not casos_com_ihq:
+            return 0
+        casos = (
+            await self.session.execute(
+                select(ApCaso).where(
+                    ApCaso.numero_interno.in_(list(casos_com_ihq)),
+                    ApCaso.tipo_exame == "HP",
+                    ApCaso.status.in_(STATUS_CASO_IHQ_LEGADOS),
+                )
+            )
+        ).scalars().all()
+        liberados = 0
+        for caso in casos:
+            etapas = (
+                await self.session.execute(
+                    select(ApCasoEtapa)
+                    .where(ApCasoEtapa.caso_numero == caso.numero_interno)
+                    .order_by(ApCasoEtapa.sequencia.asc())
+                )
+            ).scalars().all()
+            microscopia_ativa = any(
+                e.etapa == "MICROSCOPIA" and e.status in STATUS_ATIVOS for e in etapas
+            )
+            payload = json.loads(caso.payload) if caso.payload else {}
+            fim_processamento = next(
+                (
+                    e.concluida_em
+                    for e in reversed(etapas)
+                    if e.etapa == "PROCESSAMENTO" and e.concluida_em
+                ),
+                None,
+            )
+            entrada_microscopia = (
+                fim_processamento
+                or payload.get("etapaAtualDesde")
+                or datetime.now(timezone.utc).isoformat()
+            )
+            if not microscopia_ativa:
+                self.session.add(
+                    ApCasoEtapa(
+                        caso_numero=caso.numero_interno,
+                        etapa="MICROSCOPIA",
+                        sequencia=max((e.sequencia for e in etapas), default=0) + 1,
+                        status="PENDENTE",
+                        origem_execucao="INTERNA",
+                        criado_em=entrada_microscopia,
+                    )
+                )
+            caso.status = "EM_MICROSCOPIA"
+            payload["status"] = "EM_MICROSCOPIA"
+            payload["etapaAtual"] = "MICROSCOPIA"
+            payload["etapaAtualDesde"] = entrada_microscopia
+            caso.payload = _dump(payload)
+            liberados += 1
+        if liberados:
+            await self.session.flush()
+        return liberados
 
     async def sincronizar_ihqs_legadas(self) -> int:
         """Normaliza catálogos provisórios e os 3 exames IHQ legados da demo em dev/test."""
@@ -775,6 +872,10 @@ class IhqSqliteProvider(IhqProviderInterface):
         for etapa_ihq in todas_etapas_ihq:
             if etapa_ihq.codigo_interno_ihq:
                 conclusao_etapa_por_ihq.setdefault(etapa_ihq.codigo_interno_ihq, etapa_ihq)
+
+        alteracoes += await self._liberar_hp_legado_para_microscopia(
+            list(exames_por_caso.keys())
+        )
 
         cenarios_demo: tuple[dict[str, Any], ...] = (
             {

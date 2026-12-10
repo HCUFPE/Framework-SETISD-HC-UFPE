@@ -4,34 +4,20 @@
       Exames de imuno-histoquímica (IHQ) ativos na bancada, ordenados por urgência e data de recebimento.
     </p>
 
-    <Card>
-      <form class="flex flex-col gap-3 sm:flex-row sm:items-end" novalidate @submit.prevent="assumir(codigo)">
-        <div class="flex-1">
-          <label for="ihq-leitura" class="form-label">Ler etiqueta ou código interno</label>
-          <input
-            id="ihq-leitura"
-            ref="campo"
-            v-model="codigo"
-            type="text"
-            autocomplete="off"
-            placeholder="Código da IHQ (ex.: IH-0003/26), caso de origem, bloco ou etiqueta AGHU"
-            :aria-invalid="erroLeitura ? 'true' : undefined"
-            aria-describedby="ihq-leitura-mensagem"
-            :class="erroLeitura ? 'border-2 border-paper-danger' : ''"
-            class="form-control h-12 text-lg font-bold tracking-wider tabular-nums placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
-            @input="erroLeitura = null"
-          />
-        </div>
-        <Button type="submit" class="h-12 sm:w-36" :loading="assumindo !== null && assumindo === codigo">Assumir</Button>
-      </form>
-      <div id="ihq-leitura-mensagem" aria-live="polite">
-        <Alert v-if="erroLeitura" variant="danger" class="mt-3">{{ erroLeitura }}</Alert>
-      </div>
-    </Card>
+    <LeituraChegada
+      ref="componenteLeitura"
+      v-model="codigo"
+      v-model:erro="erroLeitura"
+      prefixo="ihq"
+      rotulo="Ler etiqueta ou código interno"
+      placeholder="Código da IHQ (ex.: IH-0003/26), caso de origem, bloco ou etiqueta AGHU"
+      :carregando="assumindo !== null && assumindo === codigo"
+      @assumir="assumir"
+    />
 
     <Card>
       <div class="flex flex-wrap items-end gap-3">
-        <div class="min-w-64 flex-1">
+        <div class="w-full min-w-0 flex-1 sm:w-auto sm:min-w-64">
           <label for="ihq-busca" class="form-label">Buscar na fila</label>
           <div class="relative">
             <MagnifyingGlassIcon
@@ -48,7 +34,7 @@
             />
           </div>
         </div>
-        <div class="w-56">
+        <div class="w-full sm:w-56">
           <label for="ihq-situacao" class="form-label">Situação</label>
           <SelectBusca
             id="ihq-situacao"
@@ -71,7 +57,7 @@
           <ExclamationTriangleIcon class="h-4 w-4" aria-hidden="true" />
           Somente urgentes
         </button>
-        <p class="ml-auto flex h-[38px] items-center whitespace-nowrap text-sm text-gray-500" aria-live="polite">
+        <p class="flex h-[38px] items-center whitespace-nowrap text-sm text-gray-500 sm:ml-auto" aria-live="polite">
           {{ contagem }}
         </p>
       </div>
@@ -95,6 +81,14 @@
                 {{ item.codigoInternoIhq }}
               </span>
               <Badge v-if="item.urgente" variant="danger" size="sm">URGENTE</Badge>
+              <Badge
+                v-if="item.retorno"
+                :variant="item.retorno.tipo === 'TECNICO' ? 'info' : 'warning'"
+                size="sm"
+                :title="item.retorno.motivo ?? undefined"
+              >
+                {{ item.retorno.rotulo }}
+              </Badge>
             </div>
             <span class="block text-xs text-gray-500">
               Caso
@@ -119,7 +113,7 @@
           <template #cell-material="{ item }">
             <span class="block max-w-56">{{ item.procedimento || 'Procedimento não informado' }}</span>
             <div class="mt-1 flex flex-wrap items-center gap-1.5">
-              <Badge v-if="!item.possuiBlocos" variant="warning" size="sm">Sem blocos disponíveis</Badge>
+              <Badge v-if="!item.possuiBlocos" variant="warning" size="sm">Aguardando blocos do HP</Badge>
               <span v-else class="text-xs text-gray-600">
                 {{ item.quantidadeBlocos }} {{ item.quantidadeBlocos === 1 ? 'bloco disponível' : 'blocos disponíveis' }}
               </span>
@@ -136,7 +130,11 @@
             <Badge :variant="STATUS_EXAME_IHQ[item.status].variante" size="md">
               {{ STATUS_EXAME_IHQ[item.status].rotulo }}
             </Badge>
-            <span class="mt-1 block text-xs text-gray-500">Na fila há {{ tempoDecorrido(item.recebidaEm) }}</span>
+            <span v-if="item.diasAguardandoExterno !== null" class="mt-1 block text-xs text-gray-500">
+              No laboratório externo há {{ item.diasAguardandoExterno }}
+              {{ item.diasAguardandoExterno === 1 ? 'dia' : 'dias' }}
+            </span>
+            <span v-else class="mt-1 block text-xs text-gray-500">Na fila há {{ tempoDecorrido(item.recebidaEm) }}</span>
             <span v-if="item.laboratorioExterno" class="block text-xs text-gray-500">
               {{ item.laboratorioExterno }}
             </span>
@@ -178,12 +176,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import { useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
-import Alert from '../../components/Alert.vue';
 import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import DataTable from '../../components/DataTable.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
+import LeituraChegada from '../../components/ap/fila/LeituraChegada.vue';
 import { STATUS_EXAME_IHQ } from '../../constants/ap';
 import { formatarDataHora, tempoDecorrido } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
@@ -195,17 +193,15 @@ const toast = useToast();
 const router = useRouter();
 const store = useIhqStore();
 
-const campo = ref<HTMLInputElement | null>(null);
+const componenteLeitura = ref<InstanceType<typeof LeituraChegada> | null>(null);
 const codigo = ref('');
 const erroLeitura = ref<string | null>(null);
 const assumindo = ref<string | null>(null);
 
+const SITUACOES_ATIVAS = ['SOLICITADA', 'EM_EXECUCAO_INTERNA', 'AGUARDANDO_EXTERNO', 'RESULTADO_RECEBIDO'] as const;
 const opcoesSituacao: { valor: SituacaoFilaIhq; rotulo: string }[] = [
   { valor: 'TODAS', rotulo: 'Todas' },
-  { valor: 'SOLICITADA', rotulo: 'Solicitada' },
-  { valor: 'EM_EXECUCAO_INTERNA', rotulo: 'Em execução interna' },
-  { valor: 'AGUARDANDO_EXTERNO', rotulo: 'Aguardando externo' },
-  { valor: 'RESULTADO_RECEBIDO', rotulo: 'Resultado recebido' },
+  ...SITUACOES_ATIVAS.map((valor) => ({ valor, rotulo: STATUS_EXAME_IHQ[valor].rotulo })),
 ];
 
 const colunas = [
@@ -240,7 +236,7 @@ async function assumir(valor: string): Promise<void> {
   const leitura = valor.trim();
   if (!leitura) {
     erroLeitura.value = 'Leia a etiqueta ou digite o código interno da IHQ.';
-    campo.value?.focus();
+    componenteLeitura.value?.focar();
     return;
   }
   assumindo.value = valor;
@@ -261,7 +257,7 @@ async function assumir(valor: string): Promise<void> {
     erroLeitura.value = mensagemDeErro(erro);
   } finally {
     assumindo.value = null;
-    campo.value?.focus();
+    componenteLeitura.value?.focar();
   }
 }
 
@@ -277,7 +273,7 @@ watch(
 
 onMounted(() => {
   atualizar();
-  campo.value?.focus();
+  componenteLeitura.value?.focar();
 });
 
 onUnmounted(() => {

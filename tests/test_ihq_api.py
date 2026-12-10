@@ -255,13 +255,11 @@ def test_rbac_concede_permissoes_ihq_e_documentos_apenas_aos_perfis_autorizados(
         Permissao.IHQ_CONCLUIR.value,
         Permissao.DOCUMENTOS_CONSULTAR.value,
     } <= permissoes_ihq
-    assert Permissao.IHQ_GERENCIAR_CATALOGOS.value not in permissoes_ihq
+    # IHQ-0017: a gestão de catálogos (IHQ-0006) ainda não tem endpoint e não recebe permissão.
+    assert "ihq:gerenciar_catalogos" not in {p.value for p in Permissao}
 
     permissoes_admin = set(resolver_permissoes([Perfil.COORDENACAO_ADMINISTRADOR.value]))
-    assert {
-        Permissao.IHQ_GERENCIAR_CATALOGOS.value,
-        Permissao.DOCUMENTOS_CONSULTAR.value,
-    } <= permissoes_admin
+    assert Permissao.DOCUMENTOS_CONSULTAR.value in permissoes_admin
     assert Permissao.IHQ_REGISTRAR.value not in permissoes_admin
     assert Permissao.IHQ_CONCLUIR.value not in permissoes_admin
 
@@ -272,7 +270,6 @@ def test_rbac_concede_permissoes_ihq_e_documentos_apenas_aos_perfis_autorizados(
             {
                 Permissao.IHQ_REGISTRAR.value,
                 Permissao.IHQ_CONCLUIR.value,
-                Permissao.IHQ_GERENCIAR_CATALOGOS.value,
             }
             & permissoes_medico
         )
@@ -289,7 +286,6 @@ def test_rbac_concede_permissoes_ihq_e_documentos_apenas_aos_perfis_autorizados(
             {
                 Permissao.IHQ_REGISTRAR.value,
                 Permissao.IHQ_CONCLUIR.value,
-                Permissao.IHQ_GERENCIAR_CATALOGOS.value,
                 Permissao.DOCUMENTOS_CONSULTAR.value,
             }
             & permissoes
@@ -595,6 +591,19 @@ def test_sincronizar_ihqs_legadas_normaliza_demo_e_e_idempotente(demo_client):
 # --- 7. Fila da IHQ e registro de chegada (IHQ-0002) -------------------------------
 
 
+def _criar_bloco_ativo(client, numero_caso: str, rotulo: str = "A") -> str:
+    """Simula o bloco gerado na Macroscopia para permitir a chegada da IHQ (IHQ-0019)."""
+    codigo = f"{numero_caso}-{rotulo}"
+    banco = client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        conexao.execute(
+            "INSERT INTO ap_itens_material (codigo, caso_numero, codigo_pai, payload) VALUES (?, ?, NULL, ?)",
+            (codigo, numero_caso, json.dumps({"tipoItem": "BLOCO", "rotulo": rotulo, "origem": "ROTINA"})),
+        )
+        conexao.commit()
+    return codigo
+
+
 def _vincular_ihq(
     client,
     solicitacao_id: str,
@@ -763,6 +772,12 @@ def test_chegada_ihq_por_codigo_ih_preserva_status_hp_e_e_idempotente(client):
     codigo_ihq = ihq["codigoInternoIhq"]
 
     cabecalho = token(client, "ihq")
+    # IHQ-0019: sem bloco ativo do HP a chegada responde 409 "aguardando blocos do HP".
+    sem_bloco = client.post(CHEGADAS_IHQ, headers=cabecalho, json={"codigo": codigo_ihq})
+    assert sem_bloco.status_code == 409
+    assert "aguardando blocos do HP" in sem_bloco.json()["detail"]
+    _criar_bloco_ativo(client, numero_hp)
+
     primeira = client.post(CHEGADAS_IHQ, headers=cabecalho, json={"codigo": codigo_ihq})
     assert primeira.status_code == 200, primeira.text
     corpo = primeira.json()
@@ -902,6 +917,7 @@ def test_chegada_ihq_reverte_transacao_quando_auditoria_falha(client, monkeypatc
     numero_hp = hp["numeroInterno"]
     ihq = _vincular_ihq(client, "7712385:IHQ", numero_hp, divergencia=False)
     codigo_ihq = ihq["codigoInternoIhq"]
+    _criar_bloco_ativo(client, numero_hp)
 
     async def falhar(*args, **kwargs):
         raise RuntimeError("Falha simulada na auditoria de chegada IHQ")
@@ -1444,3 +1460,107 @@ def test_fluxo_ponta_a_ponta_hp_e_ihq_na_mesma_solicitacao_em_paralelo(client):
     } <= acoes_auditadas
 
 
+
+
+# --- 10. Dívida técnica IHQ-0013..IHQ-0021 --------------------------------------------
+
+
+def test_sincronizacao_legada_libera_hp_em_ihq_para_microscopia_e_conclusao_preserva_fila(demo_client):
+    """IHQ-0013: HP-0006/26 e HP-0007/26 seguem para a Microscopia em paralelo à IHQ (IHQ-D01)."""
+    cab_res = token(demo_client, "residente")
+    fila_micro = {item["numeroInterno"] for item in demo_client.get("/api/ap/microscopia/fila", headers=cab_res).json()}
+    assert {"HP-0005/26", "HP-0006/26", "HP-0007/26"} <= fila_micro
+    for numero in ("HP-0006/26", "HP-0007/26"):
+        caso = demo_client.get(f"/api/ap/casos/{numero}", headers=cab_res).json()
+        assert caso["status"] == "EM_MICROSCOPIA"
+        assert caso["etapaAtual"] == "MICROSCOPIA"
+        # A ocorrência IHQ continua aberta em paralelo, vinculada ao exame.
+        ativas = {(e["etapa"], e["status"]) for e in caso["etapas"] if e["status"] in ("PENDENTE", "EM_ANDAMENTO")}
+        assert ("IHQ", "EM_ANDAMENTO") in ativas and ("MICROSCOPIA", "PENDENTE") in ativas
+
+    # Conclui IH-0003/26 na carga demo: o HP-0007/26 permanece na fila da Microscopia.
+    cab_ihq = token(demo_client, "ihq")
+    bancada = demo_client.get(BANCADA_IHQ, headers=cab_ihq, params={"codigo": "IH-0003/26"}).json()
+    [rodada] = bancada["rodadas"]
+    resp = demo_client.put(
+        RODADAS_IHQ,
+        headers=cab_ihq,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada["id"],
+            "anticorpos": [{"anticorpoId": a["anticorpoId"], "status": "EXECUTADO"} for a in rodada["anticorpos"]],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    resp = demo_client.post(CONCLUSAO_RODADA_IHQ, headers=cab_ihq, json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada["id"]})
+    assert resp.status_code == 200, resp.text
+    resp = demo_client.post(CONCLUSAO_IHQ, headers=cab_ihq, json={"codigoInternoIhq": "IH-0003/26"})
+    assert resp.status_code == 200, resp.text
+
+    caso_7 = demo_client.get("/api/ap/casos/HP-0007/26", headers=cab_res).json()
+    assert caso_7["status"] == "EM_MICROSCOPIA"
+    assert "HP-0007/26" in {item["numeroInterno"] for item in demo_client.get("/api/ap/microscopia/fila", headers=cab_res).json()}
+    assert not any(e["etapa"] == "IHQ" and e["status"] in ("PENDENTE", "EM_ANDAMENTO") for e in caso_7["etapas"])
+
+    # IH-0002/26 continua bloqueada para conclusão enquanto a rodada externa aguarda resultado (IHQ-0004).
+    bloqueio = demo_client.post(CONCLUSAO_IHQ, headers=cab_ihq, json={"codigoInternoIhq": "IH-0002/26"})
+    assert bloqueio.status_code == 422
+
+
+def test_cancelamento_ihq_em_execucao_dispensa_ocorrencia_e_cancela_rodadas_abertas(demo_client):
+    """IHQ-0014: cancelar IHQ em andamento encerra ocorrência e rodadas na mesma transação."""
+    resp = demo_client.post(
+        "/api/ap/ihqs/cancelamento",
+        headers=token(demo_client, "admin"),
+        json={"codigoInternoIhq": "IH-0003/26", "motivo": "Pedido suspenso pelo solicitante"},
+    )
+    assert resp.status_code == 200, resp.text
+    caso = resp.json()
+    assert caso["status"] == "EM_MICROSCOPIA"  # caso de origem preservado
+    [ihq] = caso["ihqs"]
+    assert ihq["status"] == "CANCELADA"
+    assert [r["status"] for r in ihq["rodadas"]] == ["CANCELADA"]
+    [ocorrencia_ihq] = [e for e in caso["etapas"] if e["etapa"] == "IHQ"]
+    assert ocorrencia_ihq["status"] == "DISPENSADA"
+    assert ocorrencia_ihq["observacao"].startswith("EXAME_CANCELADO: Pedido suspenso")
+
+    cab_ihq = token(demo_client, "ihq")
+    assert "IH-0003/26" not in {i["codigoInternoIhq"] for i in demo_client.get(FILA_IHQ, headers=cab_ihq).json()}
+    bancada = demo_client.get(BANCADA_IHQ, headers=cab_ihq, params={"codigo": "IH-0003/26"}).json()
+    assert bancada["editavel"] is False and bancada["ocorrencia"] is None
+
+    banco = demo_client.app.state.app_db.engine.url.database
+    with sqlite3.connect(banco) as conexao:
+        anterior, novo = conexao.execute(
+            "SELECT dados_anteriores, dados_novos FROM audit_logs WHERE acao = 'EXAME_IHQ_CANCELADO' "
+            "AND recurso = 'exame_ihq:IH-0003/26'"
+        ).fetchone()
+    anterior, novo = json.loads(anterior), json.loads(novo)
+    assert [r["status"] for r in anterior["rodadasAbertas"]] == ["EM_EXECUCAO"]
+    assert anterior["ocorrencia"]["status"] == "EM_ANDAMENTO"
+    assert novo["ocorrencia"]["status"] == "DISPENSADA" and len(novo["rodadasCanceladas"]) == 1
+
+    # Segundo cancelamento responde 409 (já cancelada).
+    assert (
+        demo_client.post(
+            "/api/ap/ihqs/cancelamento",
+            headers=token(demo_client, "admin"),
+            json={"codigoInternoIhq": "IH-0003/26", "motivo": "Repetição"},
+        ).status_code
+        == 409
+    )
+
+
+def test_rodadas_sao_sequenciais_e_nova_rodada_exige_anterior_encerrada(demo_client):
+    """IHQ-0018: com a Rodada 1 de IH-0003/26 em execução, criar outra responde 422."""
+    cabecalho = token(demo_client, "ihq")
+    bancada = demo_client.get(BANCADA_IHQ, headers=cabecalho, params={"codigo": "IH-0003/26"}).json()
+    cat = {a["nome"]: a["id"] for a in bancada["catalogoAnticorpos"]}
+    resp = demo_client.post(
+        RODADAS_IHQ,
+        headers=cabecalho,
+        json={"codigoInternoIhq": "IH-0003/26", "blocosSelecionados": ["HP-0007/26-A"], "anticorpoIds": [cat["CD30"]]},
+    )
+    assert resp.status_code == 422
+    assert "Conclua a rodada 1" in resp.json()["detail"]
+    assert len(demo_client.get(BANCADA_IHQ, headers=cabecalho, params={"codigo": "IH-0003/26"}).json()["rodadas"]) == 1

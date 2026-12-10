@@ -4,6 +4,7 @@
  */
 import type { BadgeVariant } from '../components/Badge.vue';
 import type {
+  AnticorpoRodadaResumo,
   ColoracaoEspecial,
   CodStatusItemAghu,
   EtapaCodigo,
@@ -61,11 +62,18 @@ export const FLUXO_POR_TIPO: Record<TipoCasoPrincipal, EtapaCodigo[]> = {
 
 /**
  * Etapas do caso considerando IHQ vinculada: a etapa IHQ entra antes da microscopia.
+ * Uso restrito a documentos impressos (ficha de trabalho) e à carga mock; o indicador do
+ * detalhe mostra a IHQ em paralelo ao HP (IHQ-D01), fora da sequência linear.
  */
 export function fluxoDoCaso(tipo: TipoCasoPrincipal, possuiIhq: boolean): EtapaCodigo[] {
   const fluxo = [...FLUXO_POR_TIPO[tipo]];
   if (possuiIhq) fluxo.splice(fluxo.indexOf('MICROSCOPIA'), 0, 'IHQ');
   return fluxo;
+}
+
+/** Indica se o caso tem ao menos uma IHQ não cancelada (IHQ cancelada não compõe o fluxo). */
+export function possuiIhqAtiva(ihqs: { status: StatusExameIhq }[]): boolean {
+  return ihqs.some((ihq) => ihq.status !== 'CANCELADA');
 }
 
 /** Etapa para a qual o caso é encaminhado após a recepção. */
@@ -80,7 +88,7 @@ export const STATUS_CASO: Record<StatusCaso, { rotulo: string; variante: BadgeVa
   EM_CONGELACAO: { rotulo: 'Em congelação', variante: 'info' },
   EM_PROCESSAMENTO: { rotulo: 'Em processamento técnico', variante: 'info' },
   EM_IHQ: { rotulo: 'Em IHQ', variante: 'info' },
-  IHQ_AGUARDANDO_EXTERNO: { rotulo: 'IHQ externa – aguardando resultado', variante: 'warning' },
+  IHQ_AGUARDANDO_EXTERNO: { rotulo: 'IHQ – aguardando laboratório externo', variante: 'warning' },
   EM_MICROSCOPIA: { rotulo: 'Em microscopia', variante: 'info' },
   AGUARDANDO_APROVACAO: { rotulo: 'Aguardando aprovação', variante: 'warning' },
   LAUDO_CONCLUIDO: { rotulo: 'Laudo concluído', variante: 'success' },
@@ -322,7 +330,7 @@ export const STATUS_EXAME_IHQ: Record<StatusExameIhq, { rotulo: string; variante
   AGUARDANDO_EXTERNO: { rotulo: 'Aguardando laboratório externo', variante: 'warning' },
   RESULTADO_RECEBIDO: { rotulo: 'Resultado recebido', variante: 'primary' },
   RESULTADO_REGISTRADO: { rotulo: 'Resultado registrado', variante: 'success' },
-  RETORNADA_MICROSCOPIA: { rotulo: 'Retornada à microscopia', variante: 'success' },
+  RETORNADA_MICROSCOPIA: { rotulo: 'Retornada à Microscopia', variante: 'success' },
   CANCELADA: { rotulo: 'Cancelada', variante: 'default' },
 };
 
@@ -333,6 +341,20 @@ export const STATUS_RODADA_IHQ: Record<RodadaIhqResumo['status'], { rotulo: stri
   AGUARDANDO_RESULTADO: { rotulo: 'Aguardando resultado', variante: 'warning' },
   CONCLUIDA: { rotulo: 'Concluída', variante: 'success' },
   CANCELADA: { rotulo: 'Cancelada', variante: 'default' },
+};
+
+/** Rótulos do status de cada anticorpo na rodada de IHQ. */
+export const STATUS_ANTICORPO_RODADA: Record<AnticorpoRodadaResumo['status'], string> = {
+  SOLICITADO: 'Solicitado',
+  EXECUTADO: 'Executado',
+  PENDENTE: 'Pendente',
+  CANCELADO: 'Cancelado',
+};
+
+/** Rótulos da disponibilidade verificada do anticorpo (congelada na seleção). */
+export const DISPONIBILIDADE_ANTICORPO: Record<AnticorpoRodadaResumo['disponibilidadeVerificada'], string> = {
+  INTERNO: 'Interno',
+  EXTERNO: 'Externo',
 };
 
 /** Rótulos dos tipos de item material (singular e plural). */

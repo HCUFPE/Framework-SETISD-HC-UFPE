@@ -197,4 +197,5 @@ def test_fixture_de_demonstracao_exibe_o_caso_hp_em_microscopia(demo_client):
     resposta = demo_client.get(FILA, headers=token(demo_client, "residente"))
     assert resposta.status_code == 200
     # CG-0001/26 e CO-0002/26 também estão em EM_MICROSCOPIA, mas não são HP.
-    assert numeros(resposta) == ["HP-0005/26"]
+    # HP-0006/26 e HP-0007/26 seguem para a Microscopia em paralelo à IHQ (IHQ-D01, IHQ-0013).
+    assert sorted(numeros(resposta)) == ["HP-0005/26", "HP-0006/26", "HP-0007/26"]

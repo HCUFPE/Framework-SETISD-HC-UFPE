@@ -110,6 +110,12 @@ class IhqProviderInterface(ABC):
         """Fecha rodada em `EM_EXECUCAO` como `CONCLUIDA` de forma condicional."""
 
     @abstractmethod
+    async def cancelar_rodadas_abertas(
+        self, codigo_interno_ihq: str, *, agora: str
+    ) -> list[dict[str, Any]]:
+        """Move rodadas abertas do exame para `CANCELADA`; retorna as rodadas afetadas (antes da mudança)."""
+
+    @abstractmethod
     async def sincronizar_resumo_exame(
         self,
         codigo_interno_ihq: str,

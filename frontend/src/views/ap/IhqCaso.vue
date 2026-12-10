@@ -41,7 +41,7 @@
                 {{ bancada.blocosDisponiveis.length }}
                 {{ bancada.blocosDisponiveis.length === 1 ? 'bloco' : 'blocos' }}
               </span>
-              <Badge v-else variant="warning" size="sm">Sem blocos disponíveis</Badge>
+              <Badge v-else variant="warning" size="sm">Aguardando blocos do HP</Badge>
             </dd>
           </div>
           <div>
@@ -77,8 +77,8 @@
         variant="success"
         title="Etapa técnica da IHQ concluída"
       >
-        O exame {{ bancada.exame.codigoInternoIhq }} foi encerrado tecnicamente (somente leitura). A leitura diagnóstica
-        por anticorpo e o laudo pertencem à etapa médica; o caso {{ bancada.caso.numeroInterno }} permanece independente.
+        O exame <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span> foi encerrado tecnicamente (somente leitura). A leitura diagnóstica
+        por anticorpo e o laudo pertencem à etapa médica; o caso <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> permanece independente.
       </Alert>
 
       <Alert
@@ -102,7 +102,7 @@
           v-if="bancada.rodadas.length === 0"
           class="mt-3 rounded-md border border-dashed border-gray-300 p-4 text-sm text-gray-500"
         >
-          Nenhuma rodada registrada ainda para {{ bancada.exame.codigoInternoIhq }}.
+          Nenhuma rodada registrada ainda para <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>.
         </p>
 
         <div v-else class="mt-4 space-y-4">
@@ -177,18 +177,17 @@
                     >
                       <div class="min-w-28">
                         <span class="font-bold text-gray-900">{{ item.nome }}</span>
-                        <span class="ml-1.5 text-xs text-gray-500">({{ item.disponibilidadeVerificada }})</span>
+                        <span class="ml-1.5 text-xs text-gray-500">({{ DISPONIBILIDADE_ANTICORPO[item.disponibilidadeVerificada] }})</span>
                       </div>
-                      <select
-                        v-model="item.status"
-                        :aria-label="`Status do anticorpo ${item.nome}`"
-                        class="form-control sm:w-40"
-                      >
-                        <option value="SOLICITADO">Solicitado</option>
-                        <option value="EXECUTADO">Executado</option>
-                        <option value="PENDENTE">Pendente</option>
-                        <option value="CANCELADO">Cancelado</option>
-                      </select>
+                      <div class="sm:w-40">
+                        <SelectBusca
+                          :id="`ihq-status-anticorpo-${rodada.id}-${item.anticorpoId}`"
+                          v-model="item.status"
+                          :opcoes="opcoesStatusAnticorpo"
+                          :rotulo="`Status do anticorpo ${item.nome}`"
+                          :disabled="ocupado !== null"
+                        />
+                      </div>
                       <input
                         v-model="item.observacaoTecnica"
                         type="text"
@@ -256,7 +255,7 @@
                 >
                   <span class="font-bold text-gray-900">{{ item.nome }}</span>
                   <span class="ml-1.5 text-xs text-gray-500">
-                    {{ rotuloStatusAnticorpo(item.status) }} · {{ item.disponibilidadeVerificada }}
+                    {{ STATUS_ANTICORPO_RODADA[item.status] }} · {{ DISPONIBILIDADE_ANTICORPO[item.disponibilidadeVerificada] }}
                   </span>
                   <span v-if="item.observacaoTecnica" class="block text-xs text-gray-600">
                     {{ item.observacaoTecnica }}
@@ -277,9 +276,12 @@
         >
           <h4 class="font-bold text-gray-900">Nova rodada interna</h4>
           <Alert v-if="!bancada.blocosDisponiveis.length" variant="warning" class="mt-3">
-            O caso de origem {{ bancada.caso.numeroInterno }} ainda não possui blocos ativos disponíveis para iniciar
+            O caso de origem <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> ainda não possui blocos ativos disponíveis para iniciar
             uma rodada de IHQ.
           </Alert>
+          <p v-else-if="rodadasAbertas.length" class="mt-3 text-sm text-gray-600">
+            As rodadas são sequenciais: conclua a rodada {{ numerosRodadasAbertas }} antes de iniciar outra.
+          </p>
           <form v-else class="mt-3 space-y-3" @submit.prevent="criarNovaRodada">
             <div>
               <p class="form-label">Blocos do caso de origem *</p>
@@ -361,8 +363,8 @@
       <Card v-if="bancada.editavel && authStore.hasPermission('ihq:concluir')">
         <h3 class="text-lg font-bold text-gray-800">Conclusão técnica da IHQ</h3>
         <p class="mt-1 text-sm text-gray-600">
-          Encerra a etapa técnica do exame {{ bancada.exame.codigoInternoIhq }} e retorna o complemento à Microscopia,
-          preservando o status atual do caso {{ bancada.caso.numeroInterno }}.
+          Encerra a etapa técnica do exame <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>. O resultado fica disponível na aba IHQ
+          do caso <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span>, cujo status atual é preservado.
         </p>
         <div class="mt-3">
           <label for="ihq-obs-final" class="form-label">Observação técnica consolidada (opcional)</label>
@@ -374,16 +376,37 @@
             placeholder="Ex.: Reações internas executadas com controles positivos adequados."
           ></textarea>
         </div>
-        <div class="mt-4 flex justify-end">
+        <div class="mt-4 flex flex-wrap items-center justify-end gap-3">
+          <p v-if="motivoBloqueioConclusao" id="ihq-conclusao-bloqueio" class="text-sm text-paper-warning-strong">
+            {{ motivoBloqueioConclusao }}
+          </p>
           <Button
             :loading="ocupado === 'conclusao-exame'"
-            :disabled="ocupado !== null"
-            @click="concluirEtapaTecnica"
+            :disabled="ocupado !== null || motivoBloqueioConclusao !== null"
+            :aria-describedby="motivoBloqueioConclusao ? 'ihq-conclusao-bloqueio' : undefined"
+            @click="confirmandoConclusao = true"
           >
             Concluir etapa técnica da IHQ
           </Button>
         </div>
       </Card>
+
+      <Modal :show="confirmandoConclusao" size="md" :close-on-backdrop="false" @close="confirmandoConclusao = false">
+        <template #header>
+          Concluir etapa técnica da IHQ
+          <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>
+        </template>
+        <Alert variant="warning" title="Confirme a conclusão">
+          Após a conclusão, as rodadas do exame ficam somente leitura e não podem mais ser alteradas na bancada.
+        </Alert>
+        <p v-if="observacaoTecnicaFinal.trim()" class="mt-3 text-sm">
+          <span class="font-bold">Observação técnica:</span> {{ observacaoTecnicaFinal.trim() }}
+        </p>
+        <template #footer>
+          <Button variant="secondary" :disabled="ocupado !== null" @click="confirmandoConclusao = false">Voltar</Button>
+          <Button :loading="ocupado === 'conclusao-exame'" @click="concluirEtapaTecnica">Confirmar conclusão</Button>
+        </template>
+      </Modal>
     </template>
   </div>
 </template>
@@ -397,9 +420,15 @@ import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
+import Modal from '../../components/Modal.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
-import { STATUS_EXAME_IHQ, STATUS_RODADA_IHQ } from '../../constants/ap';
+import {
+  DISPONIBILIDADE_ANTICORPO,
+  STATUS_ANTICORPO_RODADA,
+  STATUS_EXAME_IHQ,
+  STATUS_RODADA_IHQ,
+} from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
@@ -452,15 +481,28 @@ const observacaoConsolidada = computed(
 const rodadaEditavel = (rodada: RodadaIhqResumo): boolean =>
   Boolean(bancada.value?.editavel && rodada.status === 'EM_EXECUCAO' && rodada.viaExecucao === 'INTERNA');
 
-function rotuloStatusAnticorpo(status: AnticorpoRodadaResumo['status']): string {
-  const mapa: Record<AnticorpoRodadaResumo['status'], string> = {
-    SOLICITADO: 'Solicitado',
-    EXECUTADO: 'Executado',
-    PENDENTE: 'Pendente',
-    CANCELADO: 'Cancelado',
-  };
-  return mapa[status] ?? status;
-}
+const opcoesStatusAnticorpo = (Object.keys(STATUS_ANTICORPO_RODADA) as AnticorpoRodadaResumo['status'][]).map(
+  (valor) => ({ valor, rotulo: STATUS_ANTICORPO_RODADA[valor] }),
+);
+
+const RODADAS_ABERTAS: RodadaIhqResumo['status'][] = ['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO'];
+const rodadasAbertas = computed(() =>
+  (bancada.value?.rodadas ?? []).filter((r) => RODADAS_ABERTAS.includes(r.status)),
+);
+const numerosRodadasAbertas = computed(() => rodadasAbertas.value.map((r) => r.numeroRodada).join(', '));
+
+/** Motivo pelo qual a conclusão técnica ainda não é possível (espelha as regras 422 do backend). */
+const motivoBloqueioConclusao = computed<string | null>(() => {
+  if (!bancada.value) return null;
+  if (rodadasAbertas.value.length) {
+    return `Conclua a rodada ${numerosRodadasAbertas.value} antes de encerrar a etapa técnica.`;
+  }
+  if (!bancada.value.rodadas.some((r) => r.status === 'CONCLUIDA')) {
+    return 'Conclua ao menos uma rodada antes de encerrar a etapa técnica.';
+  }
+  return null;
+});
+const confirmandoConclusao = ref(false);
 
 function nomeAnticorpo(id: number): string {
   return bancada.value?.catalogoAnticorpos.find((a) => a.id === id)?.nome ?? `#${id}`;
@@ -681,6 +723,7 @@ async function concluirEtapaTecnica(): Promise<void> {
     toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;
+    confirmandoConclusao.value = false;
   }
 }
 

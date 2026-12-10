@@ -48,6 +48,14 @@ Na `master` atual (após PR #10 e PR #11):
 9. **Separação migração Alembic × startup dev/test (IHQ-0011):**
    - A migração Alembic (`down_revision = "b3f1d7e9a240"`) nunca insere dados fictícios; apenas cria estrutura e copia `status`, `concluidaTecnicamenteEm` e `resultadoTecnico` → `observacao_tecnica` do `payload` para as novas colunas.
    - `sincronizar_ihqs_legadas()` roda apenas em `development`/`test`/`testing`, criando o catálogo provisório, os laboratórios da demo e a Rodada 1 dos 3 registros legados (`IH-0001/26` com `CK7`/`CK20`/`CDX2`, `IH-0002/26` externa com `HER2`, `IH-0003/26` interna com `CD20`/`CD3`/`Ki-67`). Para `IH-0001/26` (`RESULTADO_REGISTRADO` sem laudo em `ap_registros_diagnostico`), a ausência de laudo fica tratada como exceção documentada até `add-ihq-report`.
+   - A mesma rotina aplica a IHQ-D01 aos casos HP da carga antiga em `EM_IHQ`/`IHQ_AGUARDANDO_EXTERNO` (`HP-0006/26`, `HP-0007/26`): `EM_MICROSCOPIA`, ocorrência `MICROSCOPIA` pendente com entrada no fim do Processamento e ocorrência `IHQ` mantida aberta.
+   - `IH-0002/26` permanece com a rodada externa `AGUARDANDO_RESULTADO`: a conclusão técnica responde `422` até o recebimento do resultado externo, que pertence a `add-ihq-external-lab` (IHQ-0004). O bloqueio é intencional e está registrado em `docs/desenvolvimento/ihq/DECISOES.md` (IHQ-D06).
 10. **Catálogo único de eventos de histórico e ações de auditoria:**
     - **Histórico (`ap_historico_caso`):** `ETAPA_RECEBIDA` (`setor="IHQ"`), `IHQ_RODADA_CRIADA`, `IHQ_RODADA_CONCLUIDA`, `IHQ_CONCLUIDA`.
     - **Auditoria (`audit_logs`, categoria `NEGOCIO_CLINICO`):** `IHQ_CHEGADA_REGISTRADA`, `IHQ_RODADA_CRIADA`, `IHQ_RODADA_ATUALIZADA`, `IHQ_RODADA_CONCLUIDA`, `IHQ_CONCLUIDA`.
+11. **Regras operacionais acrescentadas na revisão (dívida técnica IHQ-0013 a IHQ-0021):**
+    - **Rodadas sequenciais:** a criação de rodada responde `422` enquanto houver rodada `PLANEJADA`, `EM_EXECUCAO` ou `AGUARDANDO_RESULTADO` (os cards IHQ-0003 e IHQ-0005 descrevem rodadas sucessivas).
+    - **Chegada sem blocos:** a chegada de IHQ `SOLICITADA` cujo caso não possui `BLOCO`/`CELL_BLOCK` ativo responde `409` ("aguardando blocos do HP"); a fila exibe o selo correspondente.
+    - **Cancelamento:** `POST /api/ap/ihqs/cancelamento` move rodadas abertas para `CANCELADA` e dispensa a ocorrência `IHQ` (observação `EXAME_CANCELADO: motivo`), com os efeitos em `dados_anteriores`/`dados_novos` da auditoria `EXAME_IHQ_CANCELADO`.
+    - **Indicador do fluxo:** a IHQ não entra na sequência linear do caso; cada exame aparece em paralelo com a própria situação.
+    - **Permissões:** `ihq:gerenciar_catalogos` foi retirada até existir o endpoint de catálogos (IHQ-0006).

@@ -137,7 +137,9 @@
                     <li v-for="derivado in caso.examesDerivados" :key="derivado.codigoInterno" class="flex flex-wrap items-center justify-between gap-3 p-3">
                       <div>
                         <p class="font-bold text-gray-900">{{ derivado.codigoInterno }} · {{ TIPOS_EXAME[derivado.tipo].nome }}</p>
-                        <p class="text-sm text-gray-600">{{ rotuloStatusDerivado(derivado) }} · {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}</p>
+                        <p class="text-sm text-gray-600">
+                          {{ rotuloStatusDerivado(derivado) }} · Recebido em {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}
+                        </p>
                       </div>
                       <router-link
                         v-if="derivado.navegavel && derivado.numeroInterno"
@@ -316,7 +318,7 @@
                         <strong>Anticorpos:</strong>
                         {{
                           rodada.anticorpos
-                            .map((a) => `${a.nome} (${a.status}${a.observacaoTecnica ? ` — ${a.observacaoTecnica}` : ''})`)
+                            .map((a) => `${a.nome} (${STATUS_ANTICORPO_RODADA[a.status]}${a.observacaoTecnica ? ` — ${a.observacaoTecnica}` : ''})`)
                             .join(', ') || 'Nenhum'
                         }}
                       </p>
@@ -404,12 +406,13 @@
 
       <CancelarCasoModal :show="cancelamentoAberto" :caso="caso" @close="cancelamentoAberto = false" @cancelado="cancelamentoAberto = false" />
       <Modal :show="!!ihqParaCancelar" size="md" :close-on-backdrop="false" @close="fecharCancelamentoIhq">
-        <template #header>Cancelar IHQ {{ ihqParaCancelar?.codigoInternoIhq }}</template>
+        <template #header>Cancelar IHQ <span class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</span></template>
 
         <form v-if="passoCancelamentoIhq === 1" id="form-cancelamento-ihq" novalidate class="space-y-3" @submit.prevent="continuarCancelamentoIhq">
           <p class="text-sm text-gray-600">
-            O cancelamento encerra apenas a IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong>, mantendo o caso
-            <strong>{{ caso.numeroInterno }}</strong> ativo. O registro continua disponível para consulta e auditoria.
+            O cancelamento encerra apenas a IHQ <strong class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</strong>, mantendo o caso
+            <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong> ativo. Rodadas em aberto são canceladas e a IHQ sai da bancada; o
+            registro continua disponível para consulta e auditoria.
           </p>
           <div class="form-group mb-0">
             <label for="cancelamento-ihq-motivo" class="form-label">Motivo do cancelamento <span class="text-paper-danger">*</span></label>
@@ -428,8 +431,8 @@
 
         <div v-else class="space-y-3">
           <Alert variant="danger" title="Confirme o cancelamento da IHQ">
-            O exame IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong> passará a "Cancelada", preservando o caso
-            <strong>{{ caso.numeroInterno }}</strong> ativo.
+            O exame IHQ <strong class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</strong> passará a "Cancelada", preservando o caso
+            <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong> ativo.
           </Alert>
           <p class="text-sm"><span class="font-bold">Motivo:</span> {{ motivoCancelamentoIhq.trim() }}</p>
         </div>
@@ -495,6 +498,7 @@ import {
   STATUS_CASO,
   STATUS_EXAME_IHQ,
   STATUS_NAO_CONFORMIDADE,
+  STATUS_ANTICORPO_RODADA,
   STATUS_RODADA_IHQ,
   TIPOS_EXAME,
   TIPOS_ITEM_MATERIAL,
