@@ -15,9 +15,12 @@ import FilaMacroscopia from '../views/FilaMacroscopia.vue';
 import FilaProcessamento from '../views/FilaProcessamento.vue';
 import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
 import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
-import RedeTerceirizada from '../views/RedeTerceirizada.vue'
-import RegistrarEnvio from '../views/RegistrarEnvio.vue'
-import Processamento from '../views/Processamento.vue'
+import RedeTerceirizada from '../views/RedeTerceirizada.vue';
+import RegistrarEnvio from '../views/RegistrarEnvio.vue';
+import Processamento from '../views/Processamento.vue';
+import FilaCitopatologia from '../views/FilaCitopatologia.vue';
+import FilaArquivo from '../views/FilaArquivo.vue';
+import ArquivoDetalhe from '../views/ArquivoDetalhe.vue';
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -96,6 +99,18 @@ const rotasImplementadas: RouteRecordRaw[] = [
     meta: { requiresAuth: true, titulo: 'Administração' },
   },
   {
+  path: '/filas/citopatologia',
+  name: 'FilaCitopatologia',
+  component: FilaCitopatologia,
+  meta: { requiresAuth: true, titulo: 'Fila da Citopatologia' },
+  },
+  {
+  path: '/filas/arquivo',
+  name: 'FilaArquivo',
+  component: FilaArquivo,
+  meta: { requiresAuth: true, titulo: 'Fila do Arquivo' },
+  },
+  {
   path: '/processamento',
   name: 'Processamento',
   component: Processamento,
@@ -112,6 +127,12 @@ const rotasImplementadas: RouteRecordRaw[] = [
   name: 'RegistrarEnvio',
   component: RegistrarEnvio,
   meta: { requiresAuth: true, titulo: 'Registrar envio para a rede terceirizada' },
+},
+{
+  path: '/arquivo/:id',
+  name: 'ArquivoDetalhe',
+  component: ArquivoDetalhe,
+  meta: { requiresAuth: true, titulo: 'Detalhe do Arquivo' },
 },
 
 ];
