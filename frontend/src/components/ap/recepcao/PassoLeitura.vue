@@ -122,7 +122,7 @@
               >
                 {{ tipo }}
               </Badge>
-              <span class="text-sm text-gray-500">· {{ item.amostras }} · {{ item.paciente }}</span>
+              <span class="text-sm text-gray-500">{{ item.amostras }} · {{ item.paciente }}</span>
             </div>
             <p class="mt-1 truncate text-sm text-gray-600">{{ item.material }} · {{ item.origem }}</p>
           </div>
