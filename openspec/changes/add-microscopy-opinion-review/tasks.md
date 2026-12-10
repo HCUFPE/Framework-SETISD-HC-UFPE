@@ -31,3 +31,14 @@
 - [x] 4.2 `uv run pytest` e `uv run python audit_framework.py .` com 100%.
 - [x] 4.3 `openspec validate add-microscopy-opinion-review --strict`.
 - [ ] 4.4 Aplicar a migração ao `data/app.db` local (`alembic stamp` + `upgrade head`), com confirmação do responsável.
+
+## 5. Frontend
+
+- [x] 5.1 Tipos (`VersaoParecer`, `ParecerCaso`), métodos novos do `MicroscopiaService` (HTTP; no modo mock, erro explícito sem dados simulados) e a store `parecer`.
+- [x] 5.2 Fila de aprovação (`/aprovacao`) com item de menu visível só com `microscopia:revisar_parecer`; o patologista entra por ela.
+- [x] 5.3 Tela de revisão (`/aprovacao/:numero`): contexto do caso, texto e versões do parecer, "Aprovar e concluir" com confirmação e "Devolver" com motivo obrigatório.
+- [x] 5.4 Tela do caso na Microscopia (`/microscopia/:numero`): contexto, editor, "Salvar rascunho", "Enviar para revisão" (desabilitado com texto vazio) e aviso "Parecer devolvido para ajustes" com motivo, patologista e data.
+- [x] 5.5 Seção "Laudo" no detalhe do caso com o texto aprovado, o patologista e a data/hora; os eventos aparecem no Histórico.
+- [x] 5.6 Estados de carregando, vazio, acesso negado e erro, e mensagens do servidor (409/422) nas ações.
+- [x] 5.7 `npx vue-tsc --noEmit` sem erros.
+- [ ] 5.8 Verificar o fluxo no navegador (residente → patologista → detalhe do caso).

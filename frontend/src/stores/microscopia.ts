@@ -18,16 +18,16 @@ export interface ErroFila {
 }
 
 /** Classifica o erro sem trocar a fonte de dados: a fila nunca recorre a mock em caso de falha. */
-function classificarErro(erro: unknown): ErroFila {
+function classificarErro(erro: unknown, fila = 'fila da Microscopia'): ErroFila {
   if (erro instanceof ServiceError) {
     if (erro.status === 403) {
-      return { tipo: 'negado', mensagem: 'Você não tem acesso à fila da Microscopia.' };
+      return { tipo: 'negado', mensagem: `Você não tem acesso à ${fila}.` };
     }
     if (erro.status >= 500) {
-      return { tipo: 'indisponivel', mensagem: 'A fila da Microscopia está indisponível no momento. Tente novamente em instantes.' };
+      return { tipo: 'indisponivel', mensagem: `A ${fila} está indisponível no momento. Tente novamente em instantes.` };
     }
   }
-  return { tipo: 'erro', mensagem: mensagemDeErro(erro, 'Não foi possível carregar a fila da Microscopia.') };
+  return { tipo: 'erro', mensagem: mensagemDeErro(erro, `Não foi possível carregar a ${fila}.`) };
 }
 
 /** Fila de trabalho da Microscopia: casos HP aguardando a análise microscópica. */
@@ -51,5 +51,27 @@ export const useMicroscopiaStore = defineStore('microscopia', () => {
     }
   }
 
-  return { itens, carregando, erro, filtros, carregar };
+  // Fila de aprovação do patologista: mesmos itens, ordem e filtros da fila da Microscopia.
+  const itensAprovacao = ref<ItemFilaMicroscopia[]>([]);
+  const carregandoAprovacao = ref(false);
+  const erroAprovacao = ref<ErroFila | null>(null);
+  const filtrosAprovacao = ref<FiltrosFila>(filtrosFilaVazios());
+
+  async function carregarAprovacao(): Promise<void> {
+    carregandoAprovacao.value = true;
+    erroAprovacao.value = null;
+    try {
+      itensAprovacao.value = await microscopiaService.listarFilaAprovacao();
+    } catch (falha) {
+      itensAprovacao.value = [];
+      erroAprovacao.value = classificarErro(falha, 'fila de aprovação');
+    } finally {
+      carregandoAprovacao.value = false;
+    }
+  }
+
+  return {
+    itens, carregando, erro, filtros, carregar,
+    itensAprovacao, carregandoAprovacao, erroAprovacao, filtrosAprovacao, carregarAprovacao,
+  };
 });

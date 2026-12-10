@@ -23,6 +23,9 @@ import MascarasTexto from '../views/ap/MascarasTexto.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
+import FilaAprovacao from '../views/ap/FilaAprovacao.vue';
+import MicroscopiaCaso from '../views/ap/MicroscopiaCaso.vue';
+import RevisaoParecer from '../views/ap/RevisaoParecer.vue';
 import PainelCoordenacao from '../views/ap/PainelCoordenacao.vue';
 
 declare module 'vue-router' {
@@ -98,6 +101,28 @@ const routes = [
     name: 'Fila da Microscopia',
     component: FilaMicroscopia,
     meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
+  },
+  {
+    // O número interno contém barra (ex.: /microscopia/HP-0003/26).
+    path: '/microscopia/:numero(.*)',
+    name: 'Caso na Microscopia',
+    component: MicroscopiaCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
+  },
+  {
+    path: '/aprovacao',
+    name: 'Fila de aprovação',
+    component: FilaAprovacao,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:revisar_parecer', menu: 'aprovacao' },
+  },
+  {
+    // O número interno contém barra (ex.: /aprovacao/HP-0003/26).
+    path: '/aprovacao/:numero(.*)',
+    name: 'Revisão do parecer',
+    component: RevisaoParecer,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:revisar_parecer', menu: 'aprovacao' },
   },
   {
     path: '/painel',

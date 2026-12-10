@@ -281,7 +281,12 @@
             <RegistrosEtapa :registros="registrosDe(['TRIAGEM_CITO', 'MICROSCOPIA'])" vazio="A microscopia ainda não foi registrada para este caso." />
           </template>
           <template #laudo>
-            <RegistrosEtapa :registros="registrosDe(['APROVACAO'])" vazio="O laudo ainda não foi registrado para este caso." />
+            <LaudoAprovado :numero-interno="caso.numeroInterno" :tipo-exame="caso.tipoExame" :status-caso="caso.status" />
+            <RegistrosEtapa
+              v-if="caso.status !== 'LAUDO_CONCLUIDO' || registrosDe(['APROVACAO']).length"
+              :registros="registrosDe(['APROVACAO'])"
+              vazio="O laudo ainda não foi registrado para este caso."
+            />
           </template>
           <template #arquivo>
             <RegistrosEtapa :registros="registrosDe(['ARQUIVO'])" vazio="O arquivamento ainda não foi registrado para este caso." />
@@ -428,6 +433,7 @@ import FluxoCaso from '../../components/ap/caso/FluxoCaso.vue';
 import RegistrosEtapa from '../../components/ap/caso/RegistrosEtapa.vue';
 import CorrecaoLaudoModal from '../../components/ap/laudo/CorrecaoLaudoModal.vue';
 import HistoricoLaudoMacroscopico from '../../components/ap/laudo/HistoricoLaudoMacroscopico.vue';
+import LaudoAprovado from '../../components/ap/parecer/LaudoAprovado.vue';
 import { useResponsavel } from '../../composables/useResponsavel';
 import {
   ETAPAS,

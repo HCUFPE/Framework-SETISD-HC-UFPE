@@ -5,7 +5,7 @@
 import { resumoMaterial } from '../../../helpers/aghu';
 import { db } from '../../../mocks/ap/db';
 import type { ItemFilaMicroscopia } from '../../../types/ap';
-import type { MicroscopiaService } from '../types';
+import { ServiceError, type MicroscopiaService } from '../types';
 import { latencia, montarCaso } from './util';
 
 export const microscopiaServiceMock: MicroscopiaService = {
@@ -29,4 +29,15 @@ export const microscopiaServiceMock: MicroscopiaService = {
           Number(b.urgente) - Number(a.urgente) || a.etapaAtualDesde.localeCompare(b.etapaAtualDesde),
       );
   },
+  // Parecer e revisão só existem com a API: erro explícito, sem dados simulados.
+  obterParecer: semParecerNoMock,
+  salvarRascunho: semParecerNoMock,
+  enviarParecer: semParecerNoMock,
+  listarFilaAprovacao: semParecerNoMock,
+  devolverParecer: semParecerNoMock,
+  aprovarParecer: semParecerNoMock,
 };
+
+async function semParecerNoMock(): Promise<never> {
+  throw new ServiceError(503, 'O parecer e a revisão só funcionam com a API (VITE_AP_SERVICE_MODE diferente de mock).');
+}

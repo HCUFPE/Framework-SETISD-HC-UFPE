@@ -100,6 +100,13 @@ export const naoConformidadeServiceHttp: NaoConformidadeService = {
 
 export const microscopiaServiceHttp: MicroscopiaService = {
   listarFila: () => requisicao(() => api.get('/api/ap/microscopia/fila')),
+  obterParecer: (numeroInterno) => requisicao(() => api.get('/api/ap/microscopia/parecer', { params: { numero: numeroInterno } })),
+  salvarRascunho: (numeroInterno, texto) => requisicao(() => api.put('/api/ap/microscopia/parecer', { numeroInterno, texto })),
+  enviarParecer: (numeroInterno, texto) => requisicao(() => api.post('/api/ap/microscopia/parecer/envio', { numeroInterno, texto })),
+  listarFilaAprovacao: () => requisicao(() => api.get('/api/ap/microscopia/aprovacao/fila')),
+  devolverParecer: (numeroInterno, motivo) =>
+    requisicao(() => api.post('/api/ap/microscopia/parecer/devolucao', { numeroInterno, motivo })),
+  aprovarParecer: (numeroInterno) => requisicao(() => api.post('/api/ap/microscopia/parecer/aprovacao', { numeroInterno })),
 };
 
 /** Sem implementação mock: o painel só exibe dados reais da API. */

@@ -89,7 +89,6 @@ import Card from '../../components/Card.vue';
 import DataTable from '../../components/DataTable.vue';
 import FilterChips, { type FilterChip } from '../../components/FilterChips.vue';
 import { formatarDataHora, tempoDecorrido } from '../../helpers/formato';
-import { rotaDoCaso } from '../../helpers/rotas';
 import { filtrosFilaVazios, useMicroscopiaStore, type FiltrosFila } from '../../stores/microscopia';
 
 const router = useRouter();
@@ -175,7 +174,7 @@ const limparFiltros = () => {
 };
 
 const abrir = (item: { numeroInterno: string }) => {
-  router.push(rotaDoCaso(item.numeroInterno));
+  router.push(`/microscopia/${item.numeroInterno}`);
 };
 
 onMounted(() => {

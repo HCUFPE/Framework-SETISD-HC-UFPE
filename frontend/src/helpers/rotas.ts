@@ -17,6 +17,8 @@ export function rotaDoCaso(
 const ROTAS_INICIAIS_POR_PERMISSAO: ReadonlyArray<readonly [permissao: string, rota: string]> = [
   ['recepcao:receber', '/recepcao'],
   ['seguranca:gerenciar', '/casos'],
+  // O patologista começa pelos pareceres aguardando revisão.
+  ['microscopia:revisar_parecer', '/aprovacao'],
   ['microscopia:consultar', '/microscopia'],
   ['macroscopia:registrar', '/macroscopia'],
   ['processamento:registrar', '/processamento'],
