@@ -65,8 +65,22 @@ EVENTOS_AUDITORIA = {
     "CONFIRMAR_CHEGADA_PROCESSAMENTO": ("Chegada confirmada no Processamento", "Processamento"),
     "ENCAMINHAR_MICROSCOPIA": ("Encaminhado à Microscopia", "Processamento"),
     "ATUALIZAR_CONGELACAO": ("Congelação atualizada", "Congelação"),
-    "MARCAR_LAUDO_AGHU": ("Marcação do laudo no AGHU", "Congelação"),
+    "MARCAR_LAUDO_AGHU": ("Marcação do laudo no AGHU", "Laudo"),
     "CONCLUIR_CONGELACAO": ("Congelação concluída", "Congelação"),
+    "CONFIRMAR_CHEGADA_IHQ": ("Chegada confirmada na IHQ", "IHQ"),
+    "ATUALIZAR_ROTINA_IHQ": ("Rotina técnica da IHQ atualizada", "IHQ"),
+    "CONCLUIR_ROTINA_IHQ": ("Lâminas de IHQ prontas · enviado à Microscopia", "IHQ"),
+    "CONFIRMAR_CHEGADA_MICROSCOPIA": ("Chegada confirmada na Microscopia", "Microscopia"),
+    "SALVAR_LAUDO": ("Laudo salvo", "Microscopia"),
+    "APROVAR_LAUDO": ("Laudo aprovado pelo patologista", "Microscopia"),
+    "CONCLUIR_MICROSCOPIA": ("Microscopia concluída · enviado ao Arquivo", "Microscopia"),
+    "CORRIGIR_MACROSCOPIA": ("Macroscopia retificada na Microscopia", "Microscopia"),
+    "SOLICITAR_COMPLEMENTO": ("Complemento solicitado na Microscopia", "Microscopia"),
+    "CONCLUIR_COMPLEMENTO": ("Complemento concluído", "Processamento"),
+    "SALVAR_LAUDO_IHQ": ("Laudo de IHQ salvo", "Microscopia"),
+    "APROVAR_LAUDO_IHQ": ("Laudo de IHQ aprovado", "Microscopia"),
+    "CONCLUIR_LAUDO_IHQ": ("Laudo de IHQ concluído · enviado ao Arquivo", "Microscopia"),
+    "SOLICITAR_NOVA_RODADA_IHQ": ("Nova rodada de IHQ solicitada", "Microscopia"),
 }
 
 
@@ -212,13 +226,22 @@ async def buscar_exames(
 
 
 def _estagio_laudo(exame: Dict[str, Any]) -> str:
-    """Estágio do laudo. Hoje só a Congelação grava laudo no sistema."""
+    """Estágio do laudo para consulta sem expor o texto antes da liberação."""
     congelacao = exame.get("congelacao")
-    if congelacao is None:
+    if congelacao is not None:
+        if congelacao["laudo_copiado_aghu"]:
+            return LAUDO_LIBERADO
+        if congelacao["tem_laudo_texto"]:
+            return LAUDO_PRE
         return LAUDO_SEM
-    if congelacao["laudo_copiado_aghu"]:
+    laudo = exame.get("laudo")
+    if laudo is None:
+        return LAUDO_SEM
+    if exame.get("liberado_em") or laudo["laudo_copiado_aghu"]:
         return LAUDO_LIBERADO
-    if congelacao["tem_laudo_texto"]:
+    if laudo["situacao"] == "APROVADO":
+        return LAUDO_APROVADO
+    if laudo["tem_laudo_texto"]:
         return LAUDO_PRE
     return LAUDO_SEM
 
@@ -324,7 +347,8 @@ async def obter_exame(
     fim = _utc(congelacao["concluido_em"]) if congelacao and congelacao["concluido_em"] else agora
     estagio = _estagio_laudo(exame)
     fluxo = exame.get("fluxo")
-    patologista = congelacao["patologista_id"] if congelacao else None
+    laudo = exame.get("laudo")
+    patologista = congelacao["patologista_id"] if congelacao else (laudo["patologista"] if laudo else None)
 
     return {
         **_resumo_para_resposta(exame, nome_paciente),

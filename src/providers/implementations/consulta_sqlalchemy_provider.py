@@ -15,6 +15,7 @@ from ...models.exame import (
     NaoConformidade,
 )
 from ...models.macroscopia_processamento import Cassete, FluxoExame, Lamina
+from ...models.microscopia_ihq import Laudo
 from ..interfaces.consulta_provider_interface import ConsultaProviderInterface
 
 
@@ -201,6 +202,13 @@ class ConsultaSqlalchemyProvider(ConsultaProviderInterface):
         congelacao = (
             await self.session.execute(select(Congelacao).where(Congelacao.exame_id == exame.id))
         ).scalar_one_or_none()
+        laudo = (
+            await self.session.execute(
+                select(Laudo)
+                .where(Laudo.exame_id == exame.id, Laudo.deleted_at.is_(None))
+                .order_by(Laudo.id.desc())
+            )
+        ).scalars().first()
         derivados = (
             await self.session.execute(
                 select(Exame)
@@ -234,6 +242,16 @@ class ConsultaSqlalchemyProvider(ConsultaProviderInterface):
                 "laudo_copiado_em": congelacao.laudo_copiado_em,
                 "concluido_em": congelacao.concluido_em,
             },
+            "laudo": None
+            if laudo is None
+            else {
+                "situacao": laudo.situacao,
+                "patologista": laudo.patologista,
+                "tem_laudo_texto": bool((laudo.texto or "").strip()),
+                "laudo_copiado_aghu": bool(laudo.laudo_copiado_aghu),
+                "aprovado_em": laudo.aprovado_em,
+            },
+            "liberado_em": exame.liberado_em,
             "amostras": await self._amostras_com_materiais(exame.id),
             "exame_origem": await self._vinculo(exame.exame_origem_id),
             "exames_derivados": [

@@ -28,6 +28,13 @@ from ...models.exame import (
     StatusItemAghu,
     formatar_numero_interno,
 )
+from ...models.microscopia_ihq import (
+    COMPLEMENTO_IHQ,
+    IHQ_A_FAZER,
+    PedidoComplemento,
+    RodadaIhq,
+    SITUACAO_COMPLEMENTO_ABERTO,
+)
 from ..interfaces.recebimento_provider_interface import RecebimentoProviderInterface
 
 MAX_TENTATIVAS = 5
@@ -606,6 +613,31 @@ class RecebimentoSqlalchemyProvider(RecebimentoProviderInterface):
                 ids_por_tipo[exame.tipo] = exame.id
                 if dados.get("criar_congelacao"):
                     self.session.add(Congelacao(exame_id=exame.id, laudo_copiado_aghu=False))
+                if exame.tipo == "IHQ":
+                    if exame.exame_origem_id:
+                        pedido_aberto = (
+                            await self.session.execute(
+                                select(PedidoComplemento).where(
+                                    PedidoComplemento.exame_id == exame.exame_origem_id,
+                                    PedidoComplemento.tipo == COMPLEMENTO_IHQ,
+                                    PedidoComplemento.situacao == SITUACAO_COMPLEMENTO_ABERTO,
+                                    PedidoComplemento.exame_gerado_id.is_(None),
+                                    PedidoComplemento.deleted_at.is_(None),
+                                )
+                            )
+                        ).scalars().first()
+                        if pedido_aberto is not None:
+                            pedido_aberto.exame_gerado_id = exame.id
+                    if exame.etapa_atual == "IHQ":
+                        self.session.add(
+                            RodadaIhq(
+                                exame_id=exame.id,
+                                numero=1,
+                                situacao=IHQ_A_FAZER,
+                                registrado_por=usuario,
+                                registrado_em=momento,
+                            )
+                        )
                 amostras = await self._gravar_amostras(exame, dados["amostras"], usuario, momento)
                 resolvidas = await self._resolver_nao_conformidades(
                     dados["codigo_solicitacao"], dados["tipo"], exame.id, usuario, momento
