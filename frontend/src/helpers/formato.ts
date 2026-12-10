@@ -57,6 +57,17 @@ export function tempoDecorrido(iso: string, referencia = new Date()): string {
   return `${dias} ${dias === 1 ? 'dia' : 'dias'}`;
 }
 
+/** Duração legível a partir de minutos (ex.: "45 min", "5 h 20 min", "3 d 4 h"). */
+export function formatarDuracao(minutos: number | null | undefined): string {
+  if (minutos === null || minutos === undefined) return '—';
+  const total = Math.max(0, Math.round(minutos));
+  if (total < 60) return `${total} min`;
+  const horas = Math.floor(total / 60);
+  if (horas < 24) return total % 60 ? `${horas} h ${total % 60} min` : `${horas} h`;
+  const dias = Math.floor(horas / 24);
+  return horas % 24 ? `${dias} d ${horas % 24} h` : `${dias} d`;
+}
+
 /** Horas decorridas desde uma data ISO (0 se vazia ou inválida, para não marcar atraso por engano). */
 export function horasDesde(iso: string, referencia = new Date()): number {
   const valor = paraData(iso);
