@@ -16,6 +16,7 @@ import FilaProcessamento from '../views/FilaProcessamento.vue';
 import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
 import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
 import RedeTerceirizada from '../views/RedeTerceirizada.vue'
+import RegistrarEnvio from '../views/RegistrarEnvio.vue'
 
 const rotasImplementadas: RouteRecordRaw[] = [
   {
@@ -98,6 +99,12 @@ const rotasImplementadas: RouteRecordRaw[] = [
   name: 'RedeTerceirizada',
   component: RedeTerceirizada,
   meta: { requiresAuth: true, titulo: 'Rede terceirizada' },
+},
+{
+  path: '/registrar-envio',
+  name: 'RegistrarEnvio',
+  component: RegistrarEnvio,
+  meta: { requiresAuth: true, titulo: 'Registrar envio para a rede terceirizada' },
 },
 
 ];

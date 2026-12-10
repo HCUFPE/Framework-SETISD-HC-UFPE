@@ -31,74 +31,76 @@ function salvar() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-paper-bg p-6 space-y-5">
-    <!-- Topo -->
-    <div class="flex items-start justify-between">
-      <div>
-        <p class="text-paper-text mt-1">Envios para a rede terceirizada</p>
-      </div>
-      <button class="bg-white text-paper-info border border-paper-info hover:bg-sky-50 px-4 py-2 rounded-md shadow-paper font-semibold">+ Registrar envio</button>
-    </div>
-
-    <!-- Tabela -->
-    <div class="bg-white rounded-lg shadow-paper overflow-hidden">
-      <table class="w-full text-sm">
-        <thead class="bg-gray-50">
-          <tr class="text-left text-paper-text">
-            <th class="px-4 py-3 font-semibold">Nº interno</th>
-            <th class="px-4 py-3 font-semibold">Material enviado</th>
-            <th class="px-4 py-3 font-semibold">Laboratório</th>
-            <th class="px-4 py-3 font-semibold">Enviado</th>
-            <th class="px-4 py-3 font-semibold">Anticorpos</th>
-            <th class="px-4 py-3 font-semibold">Situação</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="e in envios" :key="e.numero" @click="selecionar(e)"
-            class="border-t border-gray-100 cursor-pointer hover:bg-gray-50"
-            :class="selecionado.numero === e.numero ? 'bg-cyan-50' : ''">
-            <td class="px-4 py-3 font-bold text-slate-800">{{ e.numero }}</td>
-            <td class="px-4 py-3 text-paper-text">{{ e.material }}</td>
-            <td class="px-4 py-3 text-paper-text">{{ e.laboratorio }}</td>
-            <td class="px-4 py-3 text-paper-text">{{ e.enviado }}</td>
-            <td class="px-4 py-3 text-paper-text">{{ e.anticorpos }}</td>
-            <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold" :class="badgeClass(e.situacao)">{{ e.situacao }}</span></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
-      <!-- Registrar retorno -->
-      <div class="lg:col-span-3 bg-white rounded-lg shadow-paper p-5 space-y-4">
-        <h2 class="font-bold text-slate-800">Registrar retorno</h2>
-        <p class="bg-gray-100 rounded-md px-3 py-2 text-sm text-paper-text">Exame: <b class="text-slate-800">{{ selecionado.numero }} - {{ selecionado.material }} - {{ selecionado.laboratorio }}</b></p>
-
-        <label class="flex items-center gap-2 text-sm text-paper-text">
-          <input type="checkbox" v-model="devolvido" class="accent-paper-primary w-4 h-4" /> Material devolvido (blocos e lâminas)
-        </label>
-
-        <div class="form-group mb-5">
-          <label class="form-label">Data do laudo externo</label>
-          <input type="date" v-model="dataLaudo" class="form-control" />
-        </div>
-
-        <div class="form-group !mb-5">
-          <div class="border-2 border-dashed border-gray-300 rounded-md py-5 text-center text-sm text-paper-text space-y-1">
-            <p>Arraste o PDF do laudo externo aqui ou clique para escolher</p>
-            <p v-if="arquivo" class="text-slate-800 font-medium">{{ arquivo.name }}</p>
-          </div>
-        </div>
-        <button @click="salvar" class="w-full bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2.5 rounded-md shadow-paper font-semibold">Salvar retorno</button>
-      </div>
-
-      <!-- Atrasados -->
-      <div class="lg:col-span-2 bg-red-50 border border-red-200 rounded-lg shadow-paper p-5 flex items-center justify-between gap-3">
+  <div class="min-h-screen bg-paper-bg p-6">
+    <div class="max-w-[1080px] mx-auto space-y-5">
+      <!-- Topo -->
+      <div class="flex items-start justify-between">
         <div>
-          <h2 class="font-bold text-slate-800">Atrasados</h2>
-          <p class="text-sm text-red-900 mt-1">IH-0091/26 - material devolvido há 10 dias</p>
+          <p class="text-paper-text mt-1">Envios para a rede terceirizada</p>
         </div>
-        <button class="bg-white border border-gray-300 px-3 py-2 rounded-md text-sm font-semibold shadow-sm shrink-0">Ver exame</button>
+        <router-link to="/registrar-envio" class="bg-white text-paper-info border border-paper-info hover:bg-sky-50 px-4 py-2 rounded-md shadow-paper font-semibold">+ Registrar envio</router-link>
+      </div>
+
+      <!-- Tabela -->
+      <div class="bg-white rounded-lg shadow-paper overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50">
+            <tr class="text-left text-paper-text">
+              <th class="px-4 py-3 font-semibold">Nº interno</th>
+              <th class="px-4 py-3 font-semibold">Material enviado</th>
+              <th class="px-4 py-3 font-semibold">Laboratório</th>
+              <th class="px-4 py-3 font-semibold">Enviado</th>
+              <th class="px-4 py-3 font-semibold">Anticorpos</th>
+              <th class="px-4 py-3 font-semibold">Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="e in envios" :key="e.numero" @click="selecionar(e)"
+              class="border-t border-gray-100 cursor-pointer hover:bg-gray-50"
+              :class="selecionado.numero === e.numero ? 'bg-cyan-50' : ''">
+              <td class="px-4 py-3 font-bold text-slate-800">{{ e.numero }}</td>
+              <td class="px-4 py-3 text-paper-text">{{ e.material }}</td>
+              <td class="px-4 py-3 text-paper-text">{{ e.laboratorio }}</td>
+              <td class="px-4 py-3 text-paper-text">{{ e.enviado }}</td>
+              <td class="px-4 py-3 text-paper-text">{{ e.anticorpos }}</td>
+              <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-semibold" :class="badgeClass(e.situacao)">{{ e.situacao }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
+        <!-- Registrar retorno -->
+        <div class="lg:col-span-3 bg-white rounded-lg shadow-paper p-5 space-y-4">
+          <h2 class="font-bold text-slate-800">Registrar retorno</h2>
+          <p class="bg-gray-100 rounded-md px-3 py-2 text-sm text-paper-text">Exame: <b class="text-slate-800">{{ selecionado.numero }} - {{ selecionado.material }} - {{ selecionado.laboratorio }}</b></p>
+
+          <label class="flex items-center gap-2 text-sm text-paper-text">
+            <input type="checkbox" v-model="devolvido" class="accent-paper-primary w-4 h-4" /> Material devolvido (blocos e lâminas)
+          </label>
+
+          <div class="form-group mb-5">
+            <label class="form-label">Data do laudo externo</label>
+            <input type="date" v-model="dataLaudo" class="form-control" />
+          </div>
+
+          <div class="form-group !mb-5">
+            <div class="border-2 border-dashed border-gray-300 rounded-md py-5 text-center text-sm text-paper-text space-y-1">
+              <p>Arraste o PDF do laudo externo aqui ou clique para escolher</p>
+              <p v-if="arquivo" class="text-slate-800 font-medium">{{ arquivo.name }}</p>
+            </div>
+          </div>
+          <button @click="salvar" class="w-full bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2.5 rounded-md shadow-paper font-semibold">Salvar retorno</button>
+        </div>
+
+        <!-- Atrasados -->
+        <div class="lg:col-span-2 bg-red-50 border border-red-200 rounded-lg shadow-paper p-5 flex items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800">Atrasados</h2>
+            <p class="text-sm text-red-900 mt-1">IH-0091/26 - material devolvido há 10 dias</p>
+          </div>
+          <button class="bg-white border border-gray-300 px-3 py-2 rounded-md text-sm font-semibold shadow-sm shrink-0">Ver exame</button>
+        </div>
       </div>
     </div>
   </div>
