@@ -6,17 +6,24 @@
  */
 import type {
   AlterarCasseteInput,
+  AtualizarRodadaIhqInput,
   AuditLog,
+  BancadaIhq,
   BancadaMacroscopia,
   BancadaProcessamento,
   CasoAp,
   CasoElegivelIhq,
   ClivagemMacroscopia,
+  ConcluirExameIhqInput,
   ConcluirMacroscopiaInput,
+  ConcluirRodadaIhqInput,
   ConfirmarEntradaInput,
+  CriarRodadaIhqInput,
   DevolucaoDetalhada,
   ExameIhq,
+  FiltrosFilaIhq,
   CorrecaoLaudoInput,
+  ItemFilaIhq,
   ItemFilaMacroscopia,
   MascaraInput,
   MascaraTexto,
@@ -33,8 +40,11 @@ import type {
   RegistroMacroscopiaInput,
   Responsavel,
   ResultadoBuscaCasos,
+  ResultadoChegadaIhq,
   ResultadoChegadaMacroscopia,
+  ResultadoConclusaoIhq,
   ResultadoNaoConformidadeMacroscopia,
+  ResultadoRodadaIhq,
   SituacaoDevolucao,
   SituacaoFilaMacroscopia,
   SolicitacaoAghu,
@@ -166,6 +176,24 @@ export interface MascaraService {
 export interface MicroscopiaService {
   /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
   listarFila(): Promise<ItemFilaMicroscopia[]>;
+}
+
+/** Bancada de Imuno-histoquímica: fila por exame (`IH-XXXX/26`), chegada, rodadas e conclusão. */
+export interface IhqService {
+  /** Exames IHQ ativos ordenados por urgência e data de recebimento mais antiga. */
+  listarFila(filtros?: FiltrosFilaIhq): Promise<ItemFilaIhq[]>;
+  /** Assume o exame pelo código IH, caso de origem, item material ou etiqueta AGHU. */
+  registrarChegada(codigo: string, usuario: Responsavel): Promise<ResultadoChegadaIhq>;
+  /** Exame, resumo do caso de origem, blocos disponíveis, catálogo de anticorpos e rodadas. */
+  obterBancada(codigoInternoIhq: string): Promise<BancadaIhq>;
+  /** Cria rodada interna `EM_EXECUCAO` sob o mesmo código `IH-XXXX/AA`. */
+  criarRodada(input: CriarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Edita rodada interna `EM_EXECUCAO`, com remoção lógica de anticorpos. */
+  atualizarRodada(input: AtualizarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Fecha rodada interna exigindo >= 1 anticorpo EXECUTADO e nenhum pendente. */
+  concluirRodada(input: ConcluirRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Conclui tecnicamente a IHQ -> RETORNADA_MICROSCOPIA sem alterar o HP. */
+  concluirExame(input: ConcluirExameIhqInput, usuario: Responsavel): Promise<ResultadoConclusaoIhq>;
 }
 
 /** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */

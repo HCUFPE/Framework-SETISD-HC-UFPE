@@ -44,6 +44,9 @@ class Permissao(StrEnum):
     MASCARAS_GERENCIAR = "mascaras:gerenciar"
     PROCESSAMENTO_REGISTRAR = "processamento:registrar"
     PROCESSAMENTO_CONCLUIR = "processamento:concluir"
+    IHQ_REGISTRAR = "ihq:registrar"
+    IHQ_CONCLUIR = "ihq:concluir"
+    DOCUMENTOS_CONSULTAR = "documentos:consultar"
     PAINEL_CONSULTAR = "painel:consultar"
 
 
@@ -79,13 +82,18 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                              Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_PROCESSAMENTO,
     Perfil.TECNICO_IHQ: frozenset({Permissao.CASOS_CONSULTAR,
                                    Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
-                                   Permissao.RECEPCAO_ACIONAR_PLANTAO}),
+                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
+                                   Permissao.IHQ_REGISTRAR,
+                                   Permissao.IHQ_CONCLUIR,
+                                   Permissao.DOCUMENTOS_CONSULTAR}),
     Perfil.MEDICO_RESIDENTE: frozenset({Permissao.CASOS_CONSULTAR,
                                         Permissao.MICROSCOPIA_CONSULTAR,
+                                        Permissao.DOCUMENTOS_CONSULTAR,
                                         Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                         Permissao.RECEPCAO_ACIONAR_PLANTAO}) | _PERMISSOES_MACROSCOPIA | _REVISAO_PECA,
     Perfil.PATOLOGISTA_PRECEPTOR: frozenset({Permissao.CASOS_CONSULTAR,
                                              Permissao.MICROSCOPIA_CONSULTAR,
+                                             Permissao.DOCUMENTOS_CONSULTAR,
                                              Permissao.RECEPCAO_REGISTRAR_NAO_CONFORMIDADE,
                                              Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                              Permissao.MACROSCOPIA_CORRIGIR_LAUDO}) | _REVISAO_PECA,
@@ -97,6 +105,7 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     # a extensão ao patologista (RF014) aguarda o SAP.
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
                                                   Permissao.MASCARAS_GERENCIAR,
+                                                  Permissao.DOCUMENTOS_CONSULTAR,
                                                   Permissao.MICROSCOPIA_CONSULTAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,

@@ -22,6 +22,8 @@ import MacroscopiaCaso from '../views/ap/MacroscopiaCaso.vue';
 import MascarasTexto from '../views/ap/MascarasTexto.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
+import IhqFila from '../views/ap/IhqFila.vue';
+import IhqCaso from '../views/ap/IhqCaso.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
 import PainelCoordenacao from '../views/ap/PainelCoordenacao.vue';
 
@@ -143,6 +145,20 @@ const routes = [
     component: ProcessamentoCaso,
     props: true,
     meta: { requiresAuth: true, requiresPermission: 'processamento:registrar', menu: 'processamento' },
+  },
+  {
+    path: '/ihq',
+    name: 'Fila da IHQ',
+    component: IhqFila,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:registrar', menu: 'ihq' },
+  },
+  {
+    // Código interno da IHQ contém barra (ex.: /ihq/IH-0003/26).
+    path: '/ihq/:numero(.*)',
+    name: 'Bancada da IHQ',
+    component: IhqCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:registrar', menu: 'ihq' },
   },
 ];
 

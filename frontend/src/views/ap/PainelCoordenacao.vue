@@ -56,7 +56,7 @@
         >
           <template #cell-etapa="{ item }">
             <span class="block font-semibold text-gray-900">{{ item.etapa }}</span>
-            <span v-if="item.solicitacoes" class="text-xs text-gray-500">solicitações aguardando recebimento</span>
+            <span v-if="item.solicitacoes" class="text-xs text-gray-500">Solicitações aguardando recebimento</span>
           </template>
           <template #cell-ativos="{ item }">
             <span class="tabular-nums" :class="item.ativos ? 'font-bold text-gray-900' : 'text-gray-400'">{{ item.ativos }}</span>

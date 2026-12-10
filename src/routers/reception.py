@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.auth import auth_handler
 from ..auth.authorization import Permissao, exigir_permissao
 from ..controllers.reception_controller import ReceptionController
-from ..dependencies import get_reception_provider
+from ..dependencies import get_caso_etapa_provider, get_ihq_provider, get_reception_provider
 from ..models.audit_log import AuditLog
+from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..resources.database import get_app_db_session
 from ..schemas.reception import (
@@ -214,11 +216,13 @@ async def cancelar_ihq(
     request: Request,
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.CASOS_CANCELAR)),
     provider: ReceptionProviderInterface = Depends(get_reception_provider),
+    etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+    ihq: IhqProviderInterface = Depends(get_ihq_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
-    """Cancela um exame de IHQ recebido sem alterar o caso de origem."""
+    """Cancela um exame de IHQ, encerrando rodadas e ocorrência, sem alterar o caso de origem."""
     try:
-        return await _controller(provider, session).cancelar_ihq(
+        return await ReceptionController(provider, session, etapas, ihq).cancelar_ihq(
             entrada.codigo_interno_ihq, entrada.motivo, usuario, _ip_origem(request)
         )
     except IntegrityError as erro:

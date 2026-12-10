@@ -116,14 +116,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import Barcode from './Barcode.vue';
-import { ETAPAS, NAO_INFORMADO, TIPOS_EXAME, fluxoDoCaso, rotuloOrigem } from '../../constants/ap';
+import { ETAPAS, NAO_INFORMADO, TIPOS_EXAME, fluxoDoCaso, possuiIhqAtiva, rotuloOrigem } from '../../constants/ap';
 import { formatarData, formatarDataHora } from '../../helpers/formato';
 import type { CasoAp } from '../../types/ap';
 
 const props = defineProps<{ caso: CasoAp; emitidaEm: string }>();
 
-/** Uma linha por etapa do fluxo do tipo do caso (IHQ entra antes da microscopia, se houver). */
-const etapas = computed(() => fluxoDoCaso(props.caso.tipoExame, props.caso.ihqs.length > 0));
+/** Uma linha por etapa do fluxo do tipo do caso (IHQ não cancelada entra antes da microscopia). */
+const etapas = computed(() => fluxoDoCaso(props.caso.tipoExame, possuiIhqAtiva(props.caso.ihqs)));
 
 /** Amostras-raiz do caso (uma por amostra do AGHU). */
 const amostras = computed(() => props.caso.materiais.filter((m) => m.tipoItem === 'AMOSTRA'));

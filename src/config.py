@@ -37,6 +37,10 @@ class Settings:
     POSTGRES_DSN: str = os.getenv("POSTGRES_DSN", "")
     ORACLE_DSN: str = os.getenv("ORACLE_DSN", "")
 
+    # 3. Armazenamento de Documentos Clínicos
+    AP_DOCUMENTS_DIR: str = os.getenv("AP_DOCUMENTS_DIR", "data/documentos")
+    AP_MAX_PDF_BYTES: int = int(os.getenv("AP_MAX_PDF_BYTES", "10485760"))
+
     # 4. Segurança e Criptografia (JWT)
     JWT_SECRET: str = os.getenv("JWT_SECRET", "super-secret-key-change-in-production")
     JWT_EXP_HOURS: int = int(os.getenv("JWT_EXP_HOURS", "24"))
@@ -45,6 +49,8 @@ class Settings:
     @classmethod
     def validate_config(cls):
         """Valida a integridade das configurações e dispara avisos de segurança."""
+        if cls.AP_MAX_PDF_BYTES <= 0:
+            raise RuntimeError("AP_MAX_PDF_BYTES must be positive")
         if cls.AP_REQUEST_PROVIDER == "mock" and cls.ENV not in {"development", "test", "testing"}:
             raise RuntimeError("AP_REQUEST_PROVIDER=mock is restricted to development/test")
         if cls.AP_REQUEST_PROVIDER != "mock":

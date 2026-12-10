@@ -13,6 +13,8 @@ from ..config import settings
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
 from ..helpers.caso_etapa_helper import STATUS_ATIVOS, observacao_retorno
+from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 
 
@@ -186,9 +188,18 @@ def _evento_historico(
 class ReceptionController:
     """Orquestra providers e regras existentes sem depender de origem de dados."""
 
-    def __init__(self, provider: ReceptionProviderInterface, session: AsyncSession):
+    def __init__(
+        self,
+        provider: ReceptionProviderInterface,
+        session: AsyncSession,
+        etapas: CasoEtapaProviderInterface | None = None,
+        ihq: IhqProviderInterface | None = None,
+    ):
         self.provider = provider
         self.session = session
+        # Necessários apenas ao cancelamento de IHQ, que encerra ocorrência e rodadas.
+        self.etapas = etapas
+        self.ihq = ihq
 
     async def cancelar_exame_solicitacao(
         self, grupo_id: str, motivo: str, usuario: dict[str, Any], ip: str | None
@@ -850,7 +861,23 @@ class ReceptionController:
             "status": "CANCELADA",
             "cancelamento": cancelamento,
         }
+        if self.etapas is None or self.ihq is None:
+            raise RuntimeError("Cancelamento de IHQ exige os provedores de etapas e de IHQ.")
         await self.provider.atualizar_ihq(codigo, atualizado)
+        # Na mesma transação: rodadas abertas viram CANCELADA e a ocorrência IHQ vinculada
+        # ao exame é dispensada, para a IHQ não permanecer ativa no painel nem na bancada.
+        rodadas_canceladas = await self.ihq.cancelar_rodadas_abertas(codigo, agora=agora)
+        ocorrencia_anterior = await self.etapas.buscar_ocorrencia_ativa(
+            caso_numero, "IHQ", codigo_interno_ihq=codigo
+        )
+        ocorrencia_dispensada = None
+        if ocorrencia_anterior is not None:
+            ocorrencia_dispensada = await self.etapas.dispensar_ocorrencia(
+                ocorrencia_anterior["id"],
+                responsavel,
+                agora,
+                observacao_retorno("EXAME_CANCELADO", motivo_limpo),
+            )
         await self.provider.adicionar_historico(
             caso_numero,
             _evento_historico(
@@ -868,8 +895,24 @@ class ReceptionController:
             ip,
             "EXAME_IHQ_CANCELADO",
             f"exame_ihq:{codigo}",
-            {"codigoInternoIhq": codigo, "casoOrigem": caso_numero, "status": status_anterior},
-            {"codigoInternoIhq": codigo, "casoOrigem": caso_numero, "status": "CANCELADA", "motivo": motivo_limpo},
+            {
+                "codigoInternoIhq": codigo,
+                "casoOrigem": caso_numero,
+                "status": status_anterior,
+                "rodadasAbertas": [
+                    {"id": r["id"], "numeroRodada": r["numeroRodada"], "status": r["status"]}
+                    for r in rodadas_canceladas
+                ],
+                "ocorrencia": ocorrencia_anterior,
+            },
+            {
+                "codigoInternoIhq": codigo,
+                "casoOrigem": caso_numero,
+                "status": "CANCELADA",
+                "motivo": motivo_limpo,
+                "rodadasCanceladas": [r["id"] for r in rodadas_canceladas],
+                "ocorrencia": ocorrencia_dispensada,
+            },
         )
         caso = await self.provider.buscar_caso(caso_numero)
         if caso is None:

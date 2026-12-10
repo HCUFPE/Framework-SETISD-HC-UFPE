@@ -23,6 +23,7 @@ from ..interfaces.reception_provider_interface import ReceptionProviderInterface
 from ...helpers.caso_etapa_helper import etapas_para_backfill
 from ...helpers.laudo_macroscopia_helper import registro_etapa
 from .caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .ihq_sqlite_provider import IhqSqliteProvider
 from .macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 
 
@@ -53,6 +54,66 @@ def _load(value: str) -> dict[str, Any]:
     return json.loads(value)
 
 
+def _ihq_colunas_e_payload(exame: dict[str, Any], codigo_interno: str) -> dict[str, Any]:
+    """Sincroniza as colunas promovidas de `ap_exames_ihq` com seu JSON `payload`."""
+    status = str(exame.get("status") or "SOLICITADA").strip() or "SOLICITADA"
+    concluida_em = exame.get("concluidaTecnicamenteEm") or exame.get("concluida_tecnicamente_em")
+    if "observacaoTecnica" in exame and exame.get("observacaoTecnica") is not None:
+        observacao_tecnica = exame.get("observacaoTecnica")
+    elif "observacao_tecnica" in exame and exame.get("observacao_tecnica") is not None:
+        observacao_tecnica = exame.get("observacao_tecnica")
+    else:
+        observacao_tecnica = exame.get("resultadoTecnico")
+    solicitacao_complementar_id = (
+        exame.get("solicitacaoComplementarId")
+        if exame.get("solicitacaoComplementarId") is not None
+        else exame.get("solicitacao_complementar_id")
+    )
+    payload = {
+        key: value
+        for key, value in exame.items()
+        if key not in {"casoNumero", "solicitacaoId", "rodadas"}
+    }
+    payload["codigoInternoIhq"] = codigo_interno
+    payload["status"] = status
+    if concluida_em is not None:
+        payload["concluidaTecnicamenteEm"] = concluida_em
+    if observacao_tecnica is not None:
+        payload["observacaoTecnica"] = observacao_tecnica
+    if solicitacao_complementar_id is not None:
+        payload["solicitacaoComplementarId"] = solicitacao_complementar_id
+    return {
+        "status": status,
+        "concluida_tecnicamente_em": concluida_em,
+        "observacao_tecnica": observacao_tecnica,
+        "solicitacao_complementar_id": solicitacao_complementar_id,
+        "payload": _dump(payload),
+    }
+
+
+def _ihq_payload(
+    registro: ApExameIhq, rodadas: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Projeta `ApExameIhq` priorizando as colunas promovidas e anexando `rodadas`."""
+    ihq_payload = _load(registro.payload)
+    ihq_payload["codigoInternoIhq"] = registro.codigo_interno
+    ihq_payload["status"] = registro.status
+    if registro.concluida_tecnicamente_em is not None:
+        ihq_payload["concluidaTecnicamenteEm"] = registro.concluida_tecnicamente_em
+    obs_tecnica = (
+        registro.observacao_tecnica
+        if registro.observacao_tecnica is not None
+        else ihq_payload.get("resultadoTecnico")
+    )
+    if obs_tecnica is not None:
+        ihq_payload["observacaoTecnica"] = obs_tecnica
+    if registro.solicitacao_complementar_id is not None:
+        ihq_payload["solicitacaoComplementarId"] = registro.solicitacao_complementar_id
+    if rodadas is not None:
+        ihq_payload["rodadas"] = rodadas
+    return ihq_payload
+
+
 class ReceptionSqliteProvider(ReceptionProviderInterface):
     """Persistência APP_DB; os controllers não dependem do ORM concreto."""
 
@@ -62,6 +123,8 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         self.etapas = CasoEtapaSqliteProvider(session)
         # Registros concluídos da Macroscopia entram em `registros` no formato RegistroEtapa.
         self.macroscopia = MacroscopiaSqliteProvider(session)
+        # Rodadas de IHQ vivem em `ap_rodadas_ihq` e são projetadas nos exames vinculados ao caso.
+        self.ihq = IhqSqliteProvider(session)
 
     async def seed_demo_state(self, estado: dict[str, Any]) -> None:
         """Restaura idempotentemente a carga AP que já existia no mock do frontend."""
@@ -104,13 +167,13 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             await self.salvar_caso({**caso, "etapas": etapas_para_backfill(caso, caso["status"])})
             await self.adicionar_materiais(numero, caso.get("materiais", []))
             for ihq in caso.get("ihqs", []):
-                codigo_ihq = ihq["codigoInternoIhq"]
+                codigo_ihq = str(ihq["codigoInternoIhq"]).strip().upper()
                 if await self.session.get(ApExameIhq, codigo_ihq) is None:
                     self.session.add(ApExameIhq(
                         codigo_interno=codigo_ihq,
                         caso_numero=numero,
                         solicitacao_id=ihq.get("solicitacaoId") or f"{ihq['solicitacaoAghuCodigo']}:IHQ",
-                        payload=_dump(ihq),
+                        **_ihq_colunas_e_payload(ihq, codigo_ihq),
                     ))
             for evento in caso.get("historico", []):
                 await self.adicionar_historico(numero, evento)
@@ -294,12 +357,13 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         return {**payload, "id": registro.id}
 
     async def adicionar_ihq(self, caso_numero: str, solicitacao_id: str, exame: dict[str, Any]) -> None:
-        """Persiste vínculo IHQ em sua tabela de domínio."""
+        """Persiste vínculo IHQ em sua tabela de domínio com colunas promovidas sincronizadas."""
+        codigo_ihq = str(exame["codigoInternoIhq"]).strip().upper()
         self.session.add(ApExameIhq(
-            codigo_interno=exame["codigoInternoIhq"],
+            codigo_interno=codigo_ihq,
             caso_numero=caso_numero,
             solicitacao_id=solicitacao_id,
-            payload=_dump(exame),
+            **_ihq_colunas_e_payload(exame, codigo_ihq),
         ))
         await self.session.flush()
 
@@ -308,26 +372,24 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         registro = await self.session.get(ApExameIhq, codigo_interno.strip().upper())
         if registro is None:
             return None
-        payload = _load(registro.payload)
-        payload["codigoInternoIhq"] = registro.codigo_interno
+        rodadas = await self.ihq.listar_rodadas(registro.codigo_interno)
         return {
-            **payload,
+            **_ihq_payload(registro, rodadas),
             "casoNumero": registro.caso_numero,
             "solicitacaoId": registro.solicitacao_id,
         }
 
     async def atualizar_ihq(self, codigo_interno: str, exame: dict[str, Any]) -> None:
-        """Atualiza o JSON payload de ApExameIhq preservando o registro."""
+        """Atualiza colunas promovidas e payload JSON de `ApExameIhq` sem exclusão física."""
         registro = await self.session.get(ApExameIhq, codigo_interno.strip().upper())
         if registro is None:
             return
-        payload = {
-            key: value
-            for key, value in exame.items()
-            if key not in {"casoNumero", "solicitacaoId"}
-        }
-        payload["codigoInternoIhq"] = registro.codigo_interno
-        registro.payload = _dump(payload)
+        valores = _ihq_colunas_e_payload(exame, registro.codigo_interno)
+        registro.status = valores["status"]
+        registro.concluida_tecnicamente_em = valores["concluida_tecnicamente_em"]
+        registro.observacao_tecnica = valores["observacao_tecnica"]
+        registro.solicitacao_complementar_id = valores["solicitacao_complementar_id"]
+        registro.payload = valores["payload"]
         await self.session.flush()
 
     async def adicionar_materiais(self, caso_numero: str, materiais: list[dict[str, Any]]) -> None:
@@ -643,11 +705,14 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         ihq_result = await self.session.execute(
             select(ApExameIhq).where(ApExameIhq.caso_numero == registro.numero_interno)
         )
-        ihqs: list[dict[str, Any]] = []
-        for ihq in ihq_result.scalars().all():
-            ihq_payload = _load(ihq.payload)
-            ihq_payload["codigoInternoIhq"] = ihq.codigo_interno
-            ihqs.append(ihq_payload)
+        ihq_rows = list(ihq_result.scalars().all())
+        rodadas_por_ihq = await self.ihq.listar_rodadas_por_exames(
+            [ihq.codigo_interno for ihq in ihq_rows]
+        )
+        ihqs: list[dict[str, Any]] = [
+            _ihq_payload(ihq, rodadas_por_ihq.get(ihq.codigo_interno, []))
+            for ihq in ihq_rows
+        ]
         payload["ihqs"] = ihqs
 
         payload["casoOrigemNumero"] = registro.caso_origem_numero

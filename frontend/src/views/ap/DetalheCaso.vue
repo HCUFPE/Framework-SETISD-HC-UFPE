@@ -137,7 +137,9 @@
                     <li v-for="derivado in caso.examesDerivados" :key="derivado.codigoInterno" class="flex flex-wrap items-center justify-between gap-3 p-3">
                       <div>
                         <p class="font-bold text-gray-900">{{ derivado.codigoInterno }} · {{ TIPOS_EXAME[derivado.tipo].nome }}</p>
-                        <p class="text-sm text-gray-600">{{ rotuloStatusDerivado(derivado) }} · {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}</p>
+                        <p class="text-sm text-gray-600">
+                          {{ rotuloStatusDerivado(derivado) }} · Recebido em {{ derivado.data ? formatarDataHora(derivado.data) : NAO_INFORMADO }}
+                        </p>
                       </div>
                       <router-link
                         v-if="derivado.navegavel && derivado.numeroInterno"
@@ -249,24 +251,80 @@
                     <h3 class="text-lg font-extrabold text-gray-900">{{ ihq.codigoInternoIhq }}</h3>
                     <Badge :variant="STATUS_EXAME_IHQ[ihq.status].variante" size="sm">{{ STATUS_EXAME_IHQ[ihq.status].rotulo }}</Badge>
                   </div>
-                  <Button
-                    v-if="podeCancelarIhq(ihq)"
-                    variant="secondary"
-                    size="sm"
-                    @click="abrirCancelamentoIhq(ihq)"
-                  >
-                    <XCircleIcon class="h-4 w-4 mr-1.5" aria-hidden="true" /> Cancelar IHQ
-                  </Button>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <router-link
+                      v-if="authStore.hasPermission('ihq:registrar')"
+                      :to="`/ihq/${ihq.codigoInternoIhq}`"
+                      class="focus-ring rounded px-2 py-1 text-sm font-semibold text-paper-primary-strong hover:underline"
+                    >
+                      Abrir bancada
+                    </router-link>
+                    <Button
+                      v-if="podeCancelarIhq(ihq)"
+                      variant="secondary"
+                      size="sm"
+                      @click="abrirCancelamentoIhq(ihq)"
+                    >
+                      <XCircleIcon class="h-4 w-4 mr-1.5" aria-hidden="true" /> Cancelar IHQ
+                    </Button>
+                  </div>
                 </header>
                 <dl class="grid gap-3 sm:grid-cols-2 text-sm">
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Solicitação AGHU</dt><dd>{{ ihq.solicitacaoAghuCodigo }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Recebida em</dt><dd>{{ formatarDataHora(ihq.recebidaEm) }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Registrada por</dt><dd>{{ ihq.registradaPor.nome }}</dd></div>
                   <div><dt class="text-xs font-bold uppercase text-gray-500">Anticorpos</dt><dd>{{ ihq.anticorpos.join(', ') || 'A definir pela IHQ' }}</dd></div>
+                  <div v-if="ihq.concluidaTecnicamenteEm" class="sm:col-span-2">
+                    <dt class="text-xs font-bold uppercase text-gray-500">Concluída tecnicamente em</dt>
+                    <dd>{{ formatarDataHora(ihq.concluidaTecnicamenteEm) }}</dd>
+                  </div>
                   <div v-if="ihq.laboratorioExterno" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Laboratório externo</dt><dd>{{ ihq.laboratorioExterno }}</dd></div>
-                  <div v-if="ihq.resultadoTecnico" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Resultado técnico</dt><dd>{{ ihq.resultadoTecnico }}</dd></div>
+                  <div v-if="ihq.observacaoTecnica || ihq.resultadoTecnico" class="sm:col-span-2">
+                    <dt class="text-xs font-bold uppercase text-gray-500">Observação técnica</dt>
+                    <dd>{{ ihq.observacaoTecnica || ihq.resultadoTecnico }}</dd>
+                  </div>
                   <div v-if="ihq.observacao" class="sm:col-span-2"><dt class="text-xs font-bold uppercase text-gray-500">Observação</dt><dd>{{ ihq.observacao }}</dd></div>
                 </dl>
+                <section v-if="(ihq.rodadas?.length ?? 0) > 0" class="mt-4 border-t border-gray-100 pt-3">
+                  <h4 class="text-xs font-bold uppercase text-gray-500">Rodadas</h4>
+                  <ol class="mt-2 space-y-2">
+                    <li
+                      v-for="rodada in ihq.rodadas"
+                      :key="rodada.id"
+                      class="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm"
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-bold text-gray-900">Rodada {{ rodada.numeroRodada }}</span>
+                          <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
+                            {{ rodada.viaExecucao === 'INTERNA' ? 'Interna' : 'Externa' }}
+                          </Badge>
+                          <Badge :variant="STATUS_RODADA_IHQ[rodada.status].variante" size="sm">
+                            {{ STATUS_RODADA_IHQ[rodada.status].rotulo }}
+                          </Badge>
+                        </div>
+                        <span class="text-xs text-gray-500">
+                          <template v-if="rodada.iniciadaEm">Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}</template>
+                          <template v-if="rodada.concluidaEm"> · Concluída {{ formatarDataHora(rodada.concluidaEm) }}</template>
+                        </span>
+                      </div>
+                      <p v-if="rodada.laboratorioExternoNome" class="mt-1 text-xs text-gray-600">
+                        Laboratório: {{ rodada.laboratorioExternoNome }}
+                      </p>
+                      <p class="mt-1 text-xs text-gray-600">
+                        <strong>Blocos:</strong> {{ rodada.blocosSelecionados.join(', ') || 'Não informados' }}
+                      </p>
+                      <p class="mt-1 text-xs text-gray-700">
+                        <strong>Anticorpos:</strong>
+                        {{
+                          rodada.anticorpos
+                            .map((a) => `${a.nome} (${STATUS_ANTICORPO_RODADA[a.status]}${a.observacaoTecnica ? ` — ${a.observacaoTecnica}` : ''})`)
+                            .join(', ') || 'Nenhum'
+                        }}
+                      </p>
+                    </li>
+                  </ol>
+                </section>
                 <div v-if="ihq.status === 'CANCELADA' && ihq.cancelamento" class="mt-3 rounded-md border border-gray-300 bg-gray-50 p-3">
                   <p class="text-xs font-bold uppercase text-gray-600">Cancelamento da IHQ</p>
                   <p class="mt-1 text-sm text-gray-800">{{ ihq.cancelamento.motivo }}</p>
@@ -348,12 +406,13 @@
 
       <CancelarCasoModal :show="cancelamentoAberto" :caso="caso" @close="cancelamentoAberto = false" @cancelado="cancelamentoAberto = false" />
       <Modal :show="!!ihqParaCancelar" size="md" :close-on-backdrop="false" @close="fecharCancelamentoIhq">
-        <template #header>Cancelar IHQ {{ ihqParaCancelar?.codigoInternoIhq }}</template>
+        <template #header>Cancelar IHQ <span class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</span></template>
 
         <form v-if="passoCancelamentoIhq === 1" id="form-cancelamento-ihq" novalidate class="space-y-3" @submit.prevent="continuarCancelamentoIhq">
           <p class="text-sm text-gray-600">
-            O cancelamento encerra apenas a IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong>, mantendo o caso
-            <strong>{{ caso.numeroInterno }}</strong> ativo. O registro continua disponível para consulta e auditoria.
+            O cancelamento encerra apenas a IHQ <strong class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</strong>, mantendo o caso
+            <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong> ativo. Rodadas em aberto são canceladas e a IHQ sai da bancada; o
+            registro continua disponível para consulta e auditoria.
           </p>
           <div class="form-group mb-0">
             <label for="cancelamento-ihq-motivo" class="form-label">Motivo do cancelamento <span class="text-paper-danger">*</span></label>
@@ -372,8 +431,8 @@
 
         <div v-else class="space-y-3">
           <Alert variant="danger" title="Confirme o cancelamento da IHQ">
-            O exame IHQ <strong>{{ ihqParaCancelar?.codigoInternoIhq }}</strong> passará a "Cancelada", preservando o caso
-            <strong>{{ caso.numeroInterno }}</strong> ativo.
+            O exame IHQ <strong class="whitespace-nowrap">{{ ihqParaCancelar?.codigoInternoIhq }}</strong> passará a "Cancelada", preservando o caso
+            <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong> ativo.
           </Alert>
           <p class="text-sm"><span class="font-bold">Motivo:</span> {{ motivoCancelamentoIhq.trim() }}</p>
         </div>
@@ -439,6 +498,8 @@ import {
   STATUS_CASO,
   STATUS_EXAME_IHQ,
   STATUS_NAO_CONFORMIDADE,
+  STATUS_ANTICORPO_RODADA,
+  STATUS_RODADA_IHQ,
   TIPOS_EXAME,
   TIPOS_ITEM_MATERIAL,
   casoEstaAtivo,
