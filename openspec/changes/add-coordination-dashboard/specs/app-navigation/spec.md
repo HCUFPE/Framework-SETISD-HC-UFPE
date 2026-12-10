@@ -5,7 +5,7 @@
 ### Requirement: Seções do menu lateral
 O menu lateral SHALL exibir uma lista principal com os itens de trabalho permitidos à sessão, filtrados pelas permissões do usuário, seguida da seção "Gestão", com título. A seção "Gestão" contém o item "Painel da Coordenação" (`/painel`) e SHALL aparecer somente para usuários com a permissão `painel:consultar`. O acesso direto à rota `/painel` sem a permissão SHALL ser recusado.
 
-#### Scenario: Usuário com acesso ao painel
+#### Scenario: Usuário autenticado abre o sistema
 - **WHEN** um usuário com `painel:consultar` vê o menu lateral expandido
 - **THEN** são exibidos a lista principal com os itens permitidos e, abaixo dela, a seção "Gestão" com o item "Painel da Coordenação"
 

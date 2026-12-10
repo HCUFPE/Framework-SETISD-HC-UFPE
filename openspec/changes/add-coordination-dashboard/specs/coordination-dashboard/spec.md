@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Resumo do andamento por etapa
-O sistema SHALL oferecer `GET /api/ap/painel/resumo`, somente leitura, com uma linha por etapa. Recepção, Macroscopia, Processamento, Microscopia, Aprovação e Arquivo SHALL aparecer sempre; as demais etapas (Congelação, IHQ, Triagem citotécnica, Laboratório externo), apenas quando tiverem casos ativos. As linhas SHALL seguir a ordem Recepção, Macroscopia, Congelação, Processamento, IHQ, Triagem citotécnica, Microscopia, Aprovação, Arquivo e Laboratório externo. Cada linha de casos SHALL conter casos ativos, casos urgentes, casos acima do prazo padrão, o prazo padrão em horas e o tempo médio e máximo, em minutos, desde a entrada na etapa atual. A linha da Recepção SHALL conter a quantidade de solicitações aguardando recebimento (códigos AGHU distintos), obtida apenas por contagem, sem urgência, tempo nem prazo.
+O sistema SHALL oferecer `GET /api/ap/painel/resumo`, somente leitura, com uma linha por etapa. Recepção, Macroscopia, Processamento, Microscopia, Aprovação e Arquivo SHALL aparecer sempre; as demais etapas (Congelação, IHQ, Triagem citotécnica, Laboratório externo), apenas quando tiverem casos ativos. Cada linha de casos SHALL conter casos ativos, casos urgentes, casos acima do prazo padrão, o prazo padrão em horas e o tempo médio e máximo, em minutos, desde a entrada na etapa atual.
 
 #### Scenario: Contagem por etapa
 - **WHEN** há dois casos com ocorrência ativa no Processamento, um deles urgente
@@ -12,6 +12,9 @@ O sistema SHALL oferecer `GET /api/ap/painel/resumo`, somente leitura, com uma l
 #### Scenario: Etapa sem casos
 - **WHEN** nenhuma ocorrência ativa está numa das etapas sempre exibidas
 - **THEN** a linha é exibida com zero casos e sem tempo médio ou máximo
+
+### Requirement: Ordem das linhas e linha da Recepção
+As linhas do resumo SHALL seguir a ordem Recepção, Macroscopia, Congelação, Processamento, IHQ, Triagem citotécnica, Microscopia, Aprovação, Arquivo e Laboratório externo. A linha da Recepção SHALL conter a quantidade de solicitações aguardando recebimento (códigos AGHU distintos), obtida apenas por contagem, sem urgência, tempo nem prazo.
 
 #### Scenario: Etapa fora do fluxo HP com casos
 - **WHEN** há um caso ativo na IHQ e outro na Congelação
