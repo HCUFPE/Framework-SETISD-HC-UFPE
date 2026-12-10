@@ -23,6 +23,7 @@ import MascarasTexto from '../views/ap/MascarasTexto.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
+import PainelCoordenacao from '../views/ap/PainelCoordenacao.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -97,6 +98,12 @@ const routes = [
     name: 'Fila da Microscopia',
     component: FilaMicroscopia,
     meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
+  },
+  {
+    path: '/painel',
+    name: 'Painel da Coordenação',
+    component: PainelCoordenacao,
+    meta: { requiresAuth: true, requiresPermission: 'painel:consultar', menu: 'painel' },
   },
   {
     path: '/rejeicoes-devolucoes',

@@ -24,6 +24,7 @@ import type {
   NaoConformidadeMacroscopiaInput,
   LaminasProcessamento,
   ItemFilaMicroscopia,
+  ResumoPainel,
   LeituraSolicitacao,
   NovaLaminaInput,
   NovoCasseteInput,
@@ -165,4 +166,9 @@ export interface MascaraService {
 export interface MicroscopiaService {
   /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
   listarFila(): Promise<ItemFilaMicroscopia[]>;
+}
+
+/** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */
+export interface PainelService {
+  obterResumo(): Promise<ResumoPainel>;
 }

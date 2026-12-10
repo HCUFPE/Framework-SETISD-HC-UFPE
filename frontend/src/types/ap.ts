@@ -878,3 +878,33 @@ export interface ItemFilaMicroscopia {
   /** Data/hora de entrada na etapa atual (ISO). */
   etapaAtualDesde: string;
 }
+
+/** Linha do Painel da Coordenação: andamento de uma etapa, sem dados do paciente. */
+export interface EtapaPainel {
+  etapa: EtapaCodigo;
+  /** `solicitacoes` só na Recepção: solicitações aguardando recebimento, sem urgência, tempo nem prazo. */
+  contagem: 'casos' | 'solicitacoes';
+  ativos: number;
+  urgentes: number | null;
+  /** Casos na etapa há mais tempo que o prazo padrão. */
+  acimaDoPrazo: number;
+  prazoHoras: number | null;
+  /** Tempo na etapa atual, em minutos; `null` quando a etapa não tem casos. */
+  tempoMedioMinutos: number | null;
+  tempoMaximoMinutos: number | null;
+}
+
+/** Resumo do Painel da Coordenação (`GET /api/ap/painel/resumo`). */
+export interface ResumoPainel {
+  geradoEm: string;
+  totais: {
+    ativos: number;
+    urgentes: number;
+    acimaDoPrazo: number;
+    concluidosHoje: number;
+    concluidos7Dias: number;
+    cancelados: number;
+    devolvidos: number;
+  };
+  etapas: EtapaPainel[];
+}
