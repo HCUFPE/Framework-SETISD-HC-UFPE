@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.audit_helper import registrar_auditoria
+from ..helpers.etapas_helper import contar_abas_filas
 from ..models.exame import Amostra, Exame, ProcedimentoHp, ETAPA_RECEPCAO
 from ..models.macroscopia_processamento import Cassete, FluxoExame, Lamina
 
@@ -72,7 +73,7 @@ async def listar_fila_setor(
     res_procs = await db.execute(select(ProcedimentoHp))
     procs_por_id = {p.id: p.descricao for p in res_procs.scalars().all()}
 
-    res_amostras = await db.execute(select(Amostra).where(Amostra.recebida.is_(True)))
+    res_amostras = await db.execute(select(Amostra).where(Amostra.deleted_at.is_(None)))
     amostras_por_exame: Dict[int, List[Amostra]] = {}
     for a in res_amostras.scalars().all():
         amostras_por_exame.setdefault(a.exame_id, []).append(a)
@@ -185,14 +186,7 @@ async def listar_fila_setor(
     # Ordena urgentes no topo e mais antigos primeiro dentro de cada grupo
     fila.sort(key=lambda item: (not item["urgente"], item["id"]))
 
-    abas = [
-        {"key": "macroscopia", "label": "Macroscopia", "count": count_macro, "route": "/filas/macroscopia"},
-        {"key": "processamento", "label": "Processamento", "count": count_proc, "route": "/filas/processamento"},
-        {"key": "ihq", "label": "IHQ", "count": 0, "route": "/filas/ihq"},
-        {"key": "microscopia", "label": "Microscopia", "count": count_micro, "route": "/filas/microscopia"},
-        {"key": "citopatologia", "label": "Citopatologia", "count": 0, "route": "/filas/citopatologia"},
-        {"key": "arquivo", "label": "Arquivo", "count": 0, "route": "/filas/arquivo"},
-    ]
+    abas = await contar_abas_filas(db)
 
     return {"setor": setor, "abas": abas, "a_receber": a_receber, "fila": fila}
 
@@ -275,7 +269,7 @@ async def obter_detalhe_macroscopia(
     await db.commit()
 
     res_amostras = await db.execute(
-        select(Amostra).where(Amostra.exame_id == exame_id, Amostra.recebida.is_(True))
+        select(Amostra).where(Amostra.exame_id == exame_id, Amostra.deleted_at.is_(None))
     )
     amostras = res_amostras.scalars().all()
 
