@@ -23,6 +23,11 @@ class ApCasoEtapa(Base):
     caso_numero: Mapped[str] = mapped_column(
         ForeignKey("ap_casos.numero_interno"), nullable=False, index=True
     )
+    codigo_interno_ihq: Mapped[str | None] = mapped_column(
+        ForeignKey("ap_exames_ihq.codigo_interno", name="fk_ap_casos_etapa_codigo_interno_ihq"),
+        nullable=True,
+        index=True,
+    )
     etapa: Mapped[str] = mapped_column(String(30), nullable=False)
     sequencia: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False)

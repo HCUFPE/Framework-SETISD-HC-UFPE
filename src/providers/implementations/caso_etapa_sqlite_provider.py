@@ -31,6 +31,7 @@ def _ocorrencia_payload(registro: ApCasoEtapa) -> dict[str, Any]:
         "sequencia": registro.sequencia,
         "status": registro.status,
         "origemExecucao": registro.origem_execucao,
+        "codigoInternoIhq": registro.codigo_interno_ihq,
         "iniciadaEm": registro.iniciada_em,
         "concluidaEm": registro.concluida_em,
         "responsavelInicio": _load(registro.responsavel_inicio),
@@ -58,8 +59,10 @@ class CasoEtapaSqliteProvider(CasoEtapaProviderInterface):
         for etapa in etapas:
             if etapa["sequencia"] in existentes:
                 continue
+            codigo_ihq = etapa.get("codigoInternoIhq") or etapa.get("codigo_interno_ihq")
             self.session.add(ApCasoEtapa(
                 caso_numero=caso_numero,
+                codigo_interno_ihq=str(codigo_ihq).strip().upper() if codigo_ihq else None,
                 etapa=etapa["etapa"],
                 sequencia=etapa["sequencia"],
                 status=etapa["status"],
@@ -83,15 +86,20 @@ class CasoEtapaSqliteProvider(CasoEtapaProviderInterface):
         )
         return [_ocorrencia_payload(registro) for registro in resultado.scalars().all()]
 
-    async def buscar_ocorrencia_ativa(self, caso_numero: str, etapa: str) -> dict[str, Any] | None:
-        """Retorna a ocorrência ativa mais recente da etapa."""
+    async def buscar_ocorrencia_ativa(
+        self, caso_numero: str, etapa: str, codigo_interno_ihq: str | None = None
+    ) -> dict[str, Any] | None:
+        """Retorna a ocorrência ativa mais recente da etapa, filtrando por IHQ quando informado."""
+        filtros = [
+            ApCasoEtapa.caso_numero == caso_numero,
+            ApCasoEtapa.etapa == etapa,
+            ApCasoEtapa.status.in_(STATUS_ATIVOS),
+        ]
+        if codigo_interno_ihq is not None:
+            filtros.append(ApCasoEtapa.codigo_interno_ihq == codigo_interno_ihq.strip().upper())
         resultado = await self.session.execute(
             select(ApCasoEtapa)
-            .where(
-                ApCasoEtapa.caso_numero == caso_numero,
-                ApCasoEtapa.etapa == etapa,
-                ApCasoEtapa.status.in_(STATUS_ATIVOS),
-            )
+            .where(*filtros)
             .order_by(ApCasoEtapa.sequencia.desc())
             .limit(1)
         )
@@ -143,16 +151,34 @@ class CasoEtapaSqliteProvider(CasoEtapaProviderInterface):
         await self.session.refresh(registro)
         return _ocorrencia_payload(registro)
 
-    async def abrir_ocorrencia(self, caso_numero: str, etapa: str, observacao: str | None = None) -> dict[str, Any]:
+    async def abrir_ocorrencia(
+        self,
+        caso_numero: str,
+        etapa: str,
+        observacao: str | None = None,
+        codigo_interno_ihq: str | None = None,
+    ) -> dict[str, Any]:
         """A sequência é única por caso; um conflito concorrente vira IntegrityError (409 no router)."""
         resultado = await self.session.execute(
             select(func.max(ApCasoEtapa.sequencia)).where(ApCasoEtapa.caso_numero == caso_numero)
         )
         sequencia = (resultado.scalar_one() or 0) + 1
+        codigo_ihq_limpo = codigo_interno_ihq.strip().upper() if codigo_interno_ihq else None
         await self.registrar_etapas(
-            caso_numero, [{"etapa": etapa, "sequencia": sequencia, "status": "PENDENTE", "observacao": observacao}]
+            caso_numero,
+            [
+                {
+                    "etapa": etapa,
+                    "sequencia": sequencia,
+                    "status": "PENDENTE",
+                    "observacao": observacao,
+                    "codigoInternoIhq": codigo_ihq_limpo,
+                }
+            ],
         )
-        ocorrencia = await self.buscar_ocorrencia_ativa(caso_numero, etapa)
+        ocorrencia = await self.buscar_ocorrencia_ativa(
+            caso_numero, etapa, codigo_interno_ihq=codigo_ihq_limpo
+        )
         if ocorrencia is None:
             raise RuntimeError(f"Ocorrência {etapa} não foi criada para o caso {caso_numero}.")
         return ocorrencia

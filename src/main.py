@@ -14,6 +14,7 @@ from .config import settings
 from .providers.fixtures.reception_requests import carregar_estado_demo, solicitacoes_ficticias
 from .providers.implementations.reception_sqlite_provider import ReceptionSqliteProvider
 from .providers.implementations.caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .providers.implementations.ihq_sqlite_provider import IhqSqliteProvider
 from .providers.implementations.macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 from .auth.auth import identidade_mock_disponivel
 from .auth.user_registry import seed_mock_authorization
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
     # Initialize App DB Manager (SQLite) and store in app.state
     app_dsn = os.getenv("SQLITE_DSN") or os.getenv("APP_DB_URL") or "sqlite+aiosqlite:///data/app.db"
     os.makedirs("data", exist_ok=True)
+    os.makedirs(settings.AP_DOCUMENTS_DIR, exist_ok=True)
     app.state.app_db = DatabaseManager(app_dsn)
     print(f"App SQLite connection pool initialized ({app_dsn}).")
 
@@ -65,6 +67,8 @@ async def lifespan(app: FastAPI):
             if await MacroscopiaSqliteProvider(session).sincronizar_macroscopias_legadas():
                 await session.commit()
             if await MacroscopiaSqliteProvider(session).sincronizar_laudos_legados():
+                await session.commit()
+            if await IhqSqliteProvider(session).sincronizar_ihqs_legadas():
                 await session.commit()
 
     yield
@@ -141,7 +145,19 @@ if os.path.exists(assets_dir):
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 # Roteadores da API
-from .routers import paciente, auth, admin, health, reception, solicitacao, macroscopia, mascaras, processamento, microscopy
+from .routers import (
+    admin,
+    auth,
+    documentos,
+    health,
+    macroscopia,
+    mascaras,
+    microscopy,
+    paciente,
+    processamento,
+    reception,
+    solicitacao,
+)
 app.include_router(health.router)
 app.include_router(paciente.router)
 app.include_router(auth.router)
@@ -151,6 +167,7 @@ app.include_router(macroscopia.router)
 app.include_router(mascaras.router)
 app.include_router(processamento.router)
 app.include_router(microscopy.router)
+app.include_router(documentos.router)
 app.include_router(solicitacao.router)
 
 @app.get("/{full_path:path}")

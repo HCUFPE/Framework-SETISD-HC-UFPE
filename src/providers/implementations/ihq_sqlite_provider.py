@@ -1,0 +1,555 @@
+"""Provider SQLAlchemy assíncrono de Imuno-histoquímica (`ap_ihq`, `ap_exames_ihq`)."""
+
+from collections.abc import Sequence
+from datetime import datetime, timezone
+import json
+import re
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...helpers.ihq_helper import TIPOS_BLOCO_IHQ
+from ...models.ap_caso_etapa import ApCasoEtapa
+from ...models.ap_ihq import (
+    ApAnticorpo,
+    ApLaboratorioExterno,
+    ApRodadaIhq,
+    ApRodadaIhqAnticorpo,
+)
+from ...models.ap_reception import ApExameIhq, ApItemMaterial
+from ..interfaces.ihq_provider_interface import IhqProviderInterface
+
+
+ANTICORPOS_PROVISORIOS: tuple[str, ...] = (
+    "HER2",
+    "PMS2",
+    "MLH1",
+    "MSH6",
+    "MSH2",
+    "P63",
+    "Ki-67",
+    "RE",
+    "RP",
+    "CD20",
+    "CD3",
+    "CD30",
+    "CDX2",
+    "CK7",
+    "CK20",
+    "TTF-1",
+    "S100",
+)
+
+LAB_AC_CAMARGO = "A.C. Camargo Cancer Center"
+LAB_DEMO_FICTICIO = "Laboratório de Referência em Patologia (fictício)"
+LABORATORIOS_DEMO: tuple[str, ...] = (LAB_AC_CAMARGO, LAB_DEMO_FICTICIO)
+
+_AUTORIA_SISTEMA = {"login": "sistema", "nome": "Carga inicial de desenvolvimento"}
+_RESPONSAVEL_IHQ_DEMO = {"login": "nadia.quintela", "nome": "Nádia Quintela"}
+_ROTULO_BLOCO_LEGADO = re.compile(r"^BLOCO\s+(?P<rotulo>[A-Z]+\d*)$", re.IGNORECASE)
+
+
+def _dump(valor: Any) -> str:
+    """Serializa estruturas JSON sem escapar acentuação."""
+    return json.dumps(valor, ensure_ascii=False, separators=(",", ":"))
+
+
+def _anticorpo_payload(registro: ApAnticorpo) -> dict[str, Any]:
+    """Serializa linha de `ap_anticorpos` em camelCase."""
+    return {
+        "id": registro.id,
+        "nome": registro.nome,
+        "sigla": registro.sigla,
+        "descricao": registro.descricao,
+        "disponivelInternamentePadrao": registro.disponivel_internamente_padrao,
+        "ativo": registro.ativo,
+        "criadoPor": json.loads(registro.criado_por),
+        "criadoEm": registro.criado_em,
+        "atualizadoPor": json.loads(registro.atualizado_por),
+        "atualizadoEm": registro.atualizado_em,
+    }
+
+
+def _laboratorio_payload(registro: ApLaboratorioExterno) -> dict[str, Any]:
+    """Serializa linha de `ap_laboratorios_externos` em camelCase."""
+    return {
+        "id": registro.id,
+        "nome": registro.nome,
+        "tipoServico": registro.tipo_servico,
+        "contato": registro.contato,
+        "ativo": registro.ativo,
+        "criadoPor": json.loads(registro.criado_por),
+        "criadoEm": registro.criado_em,
+        "atualizadoPor": json.loads(registro.atualizado_por),
+        "atualizadoEm": registro.atualizado_em,
+    }
+
+
+def _bloco_payload(item: ApItemMaterial, dados: dict[str, Any]) -> dict[str, Any]:
+    """Formata um item `BLOCO` ou `CELL_BLOCK` ativo do caso."""
+    rotulo_bruto = str(dados.get("rotulo") or item.codigo)
+    legado = _ROTULO_BLOCO_LEGADO.match(rotulo_bruto)
+    rotulo = legado.group("rotulo").upper() if legado else rotulo_bruto
+    return {
+        "codigo": item.codigo,
+        "casoNumero": item.caso_numero,
+        "codigoAmostra": item.codigo_pai,
+        "tipoItem": dados.get("tipoItem"),
+        "rotulo": rotulo,
+        "origem": dados.get("origem", "ROTINA"),
+        "status": dados.get("status", "DISPONIVEL"),
+        "descricao": dados.get("descricao"),
+        "criadoEm": dados.get("criadoEm"),
+    }
+
+
+def _exame_base_payload(
+    registro: ApExameIhq, rodadas: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Combina o JSON legado com as colunas promovidas e as rodadas normalizadas."""
+    payload = json.loads(registro.payload) if registro.payload else {}
+    payload["codigoInternoIhq"] = registro.codigo_interno
+    payload["casoNumero"] = registro.caso_numero
+    payload["solicitacaoId"] = registro.solicitacao_id
+    payload["status"] = registro.status
+    if registro.concluida_tecnicamente_em is not None:
+        payload["concluidaTecnicamenteEm"] = registro.concluida_tecnicamente_em
+    obs_tecnica = (
+        registro.observacao_tecnica
+        if registro.observacao_tecnica is not None
+        else payload.get("resultadoTecnico")
+    )
+    if obs_tecnica is not None:
+        payload["observacaoTecnica"] = obs_tecnica
+    if registro.solicitacao_complementar_id is not None:
+        payload["solicitacaoComplementarId"] = registro.solicitacao_complementar_id
+    payload["rodadas"] = rodadas
+    return payload
+
+
+class IhqSqliteProvider(IhqProviderInterface):
+    """Persistência APP_DB para catálogos, rodadas e exames de IHQ."""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def listar_anticorpos(self, *, somente_ativos: bool = True) -> list[dict[str, Any]]:
+        """Lista anticorpos ordenados alfabeticamente."""
+        consulta = select(ApAnticorpo).order_by(func.upper(ApAnticorpo.nome).asc())
+        if somente_ativos:
+            consulta = consulta.where(ApAnticorpo.ativo.is_(True))
+        resultado = await self.session.execute(consulta)
+        return [_anticorpo_payload(item) for item in resultado.scalars().all()]
+
+    async def buscar_anticorpos_por_ids(self, ids: Sequence[int]) -> list[dict[str, Any]]:
+        """Carrega anticorpos pelos identificadores informados."""
+        ids_unicos = list(dict.fromkeys(int(item) for item in ids))
+        if not ids_unicos:
+            return []
+        resultado = await self.session.execute(
+            select(ApAnticorpo).where(ApAnticorpo.id.in_(ids_unicos))
+        )
+        por_id = {item.id: _anticorpo_payload(item) for item in resultado.scalars().all()}
+        return [por_id[item_id] for item_id in ids_unicos if item_id in por_id]
+
+    async def listar_laboratorios_externos(
+        self, *, somente_ativos: bool = True
+    ) -> list[dict[str, Any]]:
+        """Lista laboratórios externos ordenados alfabeticamente."""
+        consulta = select(ApLaboratorioExterno).order_by(
+            func.upper(ApLaboratorioExterno.nome).asc()
+        )
+        if somente_ativos:
+            consulta = consulta.where(ApLaboratorioExterno.ativo.is_(True))
+        resultado = await self.session.execute(consulta)
+        return [_laboratorio_payload(item) for item in resultado.scalars().all()]
+
+    async def listar_rodadas(self, codigo_interno_ihq: str) -> list[dict[str, Any]]:
+        """Lista as rodadas de um exame IHQ específico."""
+        codigo = codigo_interno_ihq.strip().upper()
+        mapa = await self.listar_rodadas_por_exames([codigo])
+        return mapa.get(codigo, [])
+
+    async def listar_rodadas_por_exames(
+        self, codigos_internos: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Carrega rodadas, laboratórios e anticorpos ativos em consultas em lote (sem N+1)."""
+        codigos = list(
+            dict.fromkeys(str(c).strip().upper() for c in codigos_internos if str(c).strip())
+        )
+        por_exame: dict[str, list[dict[str, Any]]] = {codigo: [] for codigo in codigos}
+        if not codigos:
+            return por_exame
+
+        rodadas_result = await self.session.execute(
+            select(ApRodadaIhq, ApLaboratorioExterno.nome)
+            .outerjoin(
+                ApLaboratorioExterno,
+                ApLaboratorioExterno.id == ApRodadaIhq.laboratorio_externo_id,
+            )
+            .where(ApRodadaIhq.codigo_interno_ihq.in_(codigos))
+            .order_by(
+                ApRodadaIhq.codigo_interno_ihq.asc(),
+                ApRodadaIhq.numero_rodada.asc(),
+            )
+        )
+        linhas_rodadas = rodadas_result.all()
+        if not linhas_rodadas:
+            return por_exame
+
+        rodada_ids = [rodada.id for rodada, _ in linhas_rodadas]
+        anticorpos_result = await self.session.execute(
+            select(ApRodadaIhqAnticorpo, ApAnticorpo)
+            .join(ApAnticorpo, ApAnticorpo.id == ApRodadaIhqAnticorpo.anticorpo_id)
+            .where(
+                ApRodadaIhqAnticorpo.rodada_ihq_id.in_(rodada_ids),
+                ApRodadaIhqAnticorpo.removido_em.is_(None),
+            )
+            .order_by(ApRodadaIhqAnticorpo.id.asc())
+        )
+        anticorpos_por_rodada: dict[int, list[dict[str, Any]]] = {rid: [] for rid in rodada_ids}
+        for item, anticorpo in anticorpos_result.all():
+            anticorpos_por_rodada[item.rodada_ihq_id].append(
+                {
+                    "id": item.id,
+                    "rodadaIhqId": item.rodada_ihq_id,
+                    "anticorpoId": item.anticorpo_id,
+                    "nome": anticorpo.nome,
+                    "sigla": anticorpo.sigla,
+                    "disponibilidadeVerificada": item.disponibilidade_verificada,
+                    "observacaoTecnica": item.observacao_tecnica,
+                    "status": item.status,
+                }
+            )
+
+        for rodada, lab_nome in linhas_rodadas:
+            por_exame.setdefault(rodada.codigo_interno_ihq, []).append(
+                {
+                    "id": rodada.id,
+                    "codigoInternoIhq": rodada.codigo_interno_ihq,
+                    "numeroRodada": rodada.numero_rodada,
+                    "viaExecucao": rodada.via_execucao,
+                    "laboratorioExternoId": rodada.laboratorio_externo_id,
+                    "laboratorioExternoNome": lab_nome,
+                    "blocosSelecionados": json.loads(rodada.blocos_selecionados or "[]"),
+                    "status": rodada.status,
+                    "responsavel": json.loads(rodada.responsavel)
+                    if rodada.responsavel
+                    else None,
+                    "iniciadaEm": rodada.iniciada_em,
+                    "enviadaEm": rodada.enviada_em,
+                    "recebidaEm": rodada.recebida_em,
+                    "concluidaEm": rodada.concluida_em,
+                    "observacao": rodada.observacao,
+                    "criadoEm": rodada.criado_em,
+                    "atualizadoEm": rodada.atualizado_em,
+                    "anticorpos": anticorpos_por_rodada.get(rodada.id, []),
+                }
+            )
+        return por_exame
+
+    async def buscar_exame(self, codigo_interno_ihq: str) -> dict[str, Any] | None:
+        """Busca exame de IHQ pelo código interno normalizado."""
+        codigo = codigo_interno_ihq.strip().upper()
+        registro = await self.session.get(ApExameIhq, codigo)
+        if registro is None:
+            return None
+        rodadas = await self.listar_rodadas(codigo)
+        return _exame_base_payload(registro, rodadas)
+
+    async def listar_exames_do_caso(self, caso_numero: str) -> list[dict[str, Any]]:
+        """Lista exames de IHQ do caso com suas rodadas."""
+        numero = caso_numero.strip().upper()
+        resultado = await self.session.execute(
+            select(ApExameIhq)
+            .where(ApExameIhq.caso_numero == numero)
+            .order_by(ApExameIhq.codigo_interno.asc())
+        )
+        exames = list(resultado.scalars().all())
+        rodadas_mapa = await self.listar_rodadas_por_exames([e.codigo_interno for e in exames])
+        return [
+            _exame_base_payload(exame, rodadas_mapa.get(exame.codigo_interno, []))
+            for exame in exames
+        ]
+
+    async def listar_blocos_ativos_por_casos(
+        self, caso_numeros: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Consulta `ap_itens_material` em lote e filtra `BLOCO`/`CELL_BLOCK` ativos em Python."""
+        numeros = list(
+            dict.fromkeys(str(n).strip().upper() for n in caso_numeros if str(n).strip())
+        )
+        por_caso: dict[str, list[dict[str, Any]]] = {numero: [] for numero in numeros}
+        if not numeros:
+            return por_caso
+
+        resultado = await self.session.execute(
+            select(ApItemMaterial)
+            .where(ApItemMaterial.caso_numero.in_(numeros))
+            .order_by(ApItemMaterial.caso_numero.asc(), ApItemMaterial.codigo.asc())
+        )
+        for item in resultado.scalars().all():
+            dados = json.loads(item.payload) if item.payload else {}
+            if dados.get("tipoItem") not in TIPOS_BLOCO_IHQ:
+                continue
+            if dados.get("removidoEm"):
+                continue
+            if dados.get("status", "DISPONIVEL") == "DESCARTADO_CONFORME_REGRA":
+                continue
+            por_caso.setdefault(item.caso_numero, []).append(_bloco_payload(item, dados))
+
+        for numero, blocos in por_caso.items():
+            por_caso[numero] = sorted(
+                blocos, key=lambda b: (str(b.get("criadoEm") or ""), b["codigo"])
+            )
+        return por_caso
+
+    async def sincronizar_ihqs_legadas(self) -> int:
+        """Normaliza catálogos provisórios e os 3 exames IHQ legados da demo em dev/test."""
+        agora = datetime.now(timezone.utc).isoformat()
+        autoria = _dump(_AUTORIA_SISTEMA)
+        alteracoes = 0
+
+        existentes_anticorpos = {
+            item.nome.upper(): item
+            for item in (await self.session.execute(select(ApAnticorpo))).scalars().all()
+        }
+        for nome in ANTICORPOS_PROVISORIOS:
+            if nome.upper() in existentes_anticorpos:
+                continue
+            novo_anticorpo = ApAnticorpo(
+                nome=nome,
+                sigla=nome,
+                descricao=None,
+                disponivel_internamente_padrao=True,
+                ativo=True,
+                criado_por=autoria,
+                criado_em=agora,
+                atualizado_por=autoria,
+                atualizado_em=agora,
+            )
+            self.session.add(novo_anticorpo)
+            existentes_anticorpos[nome.upper()] = novo_anticorpo
+            alteracoes += 1
+
+        existentes_labs = {
+            item.nome.upper(): item
+            for item in (
+                await self.session.execute(select(ApLaboratorioExterno))
+            ).scalars().all()
+        }
+        for nome_lab in LABORATORIOS_DEMO:
+            if nome_lab.upper() in existentes_labs:
+                continue
+            novo_lab = ApLaboratorioExterno(
+                nome=nome_lab,
+                tipo_servico="IHQ terceirizada",
+                contato=None,
+                ativo=True,
+                criado_por=autoria,
+                criado_em=agora,
+                atualizado_por=autoria,
+                atualizado_em=agora,
+            )
+            self.session.add(novo_lab)
+            existentes_labs[nome_lab.upper()] = novo_lab
+            alteracoes += 1
+
+        if alteracoes:
+            await self.session.flush()
+
+        exames = list(
+            (
+                await self.session.execute(
+                    select(ApExameIhq).order_by(ApExameIhq.codigo_interno.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not exames:
+            return alteracoes
+
+        exames_por_caso: dict[str, list[ApExameIhq]] = {}
+        for exame in exames:
+            exames_por_caso.setdefault(exame.caso_numero, []).append(exame)
+            payload = json.loads(exame.payload) if exame.payload else {}
+            mudou_exame = False
+            status_payload = str(payload.get("status") or "SOLICITADA").strip() or "SOLICITADA"
+            if exame.status == "SOLICITADA" and status_payload != "SOLICITADA":
+                exame.status = status_payload
+                mudou_exame = True
+            obs_legada = payload.get("observacaoTecnica") or payload.get("resultadoTecnico")
+            if exame.observacao_tecnica is None and obs_legada:
+                exame.observacao_tecnica = obs_legada
+                mudou_exame = True
+            if obs_legada and "observacaoTecnica" not in payload:
+                payload["observacaoTecnica"] = exame.observacao_tecnica
+                exame.payload = _dump(payload)
+                mudou_exame = True
+            concluida_payload = payload.get("concluidaTecnicamenteEm")
+            if exame.concluida_tecnicamente_em is None and concluida_payload:
+                exame.concluida_tecnicamente_em = concluida_payload
+                mudou_exame = True
+            if mudou_exame:
+                alteracoes += 1
+
+        etapas_ihq_sem_vinculo = (
+            await self.session.execute(
+                select(ApCasoEtapa).where(
+                    ApCasoEtapa.etapa == "IHQ",
+                    ApCasoEtapa.codigo_interno_ihq.is_(None),
+                )
+            )
+        ).scalars().all()
+        conclusao_etapa_por_ihq: dict[str, ApCasoEtapa] = {}
+        for etapa_ihq in etapas_ihq_sem_vinculo:
+            candidatos = exames_por_caso.get(etapa_ihq.caso_numero, [])
+            if len(candidatos) == 1:
+                etapa_ihq.codigo_interno_ihq = candidatos[0].codigo_interno
+                conclusao_etapa_por_ihq[candidatos[0].codigo_interno] = etapa_ihq
+                alteracoes += 1
+
+        todas_etapas_ihq = (
+            await self.session.execute(
+                select(ApCasoEtapa).where(ApCasoEtapa.codigo_interno_ihq.is_not(None))
+            )
+        ).scalars().all()
+        for etapa_ihq in todas_etapas_ihq:
+            if etapa_ihq.codigo_interno_ihq:
+                conclusao_etapa_por_ihq.setdefault(etapa_ihq.codigo_interno_ihq, etapa_ihq)
+
+        cenarios_demo: tuple[dict[str, Any], ...] = (
+            {
+                "codigo": "IH-0001/26",
+                "via_execucao": "INTERNA",
+                "status_rodada": "CONCLUIDA",
+                "laboratorio_nome": None,
+                "sufixo_bloco": "-A",
+                "anticorpos": ("CK7", "CK20", "CDX2"),
+                "disponibilidade": "INTERNO",
+                "status_anticorpo": "EXECUTADO",
+                "iniciada_padrao": "2026-11-03T01:20:00.000Z",
+                "enviada_em": None,
+                "concluida_padrao": "2026-11-06T20:00:00.000Z",
+            },
+            {
+                "codigo": "IH-0002/26",
+                "via_execucao": "EXTERNA",
+                "status_rodada": "AGUARDANDO_RESULTADO",
+                "laboratorio_nome": LAB_DEMO_FICTICIO,
+                "sufixo_bloco": "-A",
+                "anticorpos": ("HER2",),
+                "disponibilidade": "EXTERNO",
+                "status_anticorpo": "SOLICITADO",
+                "iniciada_padrao": "2026-11-06T13:22:17.142Z",
+                "enviada_em": "2026-11-06T13:22:17.142Z",
+                "concluida_padrao": None,
+            },
+            {
+                "codigo": "IH-0003/26",
+                "via_execucao": "INTERNA",
+                "status_rodada": "EM_EXECUCAO",
+                "laboratorio_nome": None,
+                "sufixo_bloco": "-B",
+                "anticorpos": ("CD20", "CD3", "Ki-67"),
+                "disponibilidade": "INTERNO",
+                "status_anticorpo": "SOLICITADO",
+                "iniciada_padrao": "2026-11-08T20:54:51.428Z",
+                "enviada_em": None,
+                "concluida_padrao": None,
+            },
+        )
+
+        exames_por_codigo = {e.codigo_interno: e for e in exames}
+        codigos_alvo = [
+            c["codigo"] for c in cenarios_demo if c["codigo"] in exames_por_codigo
+        ]
+        if not codigos_alvo:
+            await self.session.flush()
+            return alteracoes
+
+        rodadas_existentes = set(
+            (
+                await self.session.execute(
+                    select(ApRodadaIhq.codigo_interno_ihq)
+                    .where(ApRodadaIhq.codigo_interno_ihq.in_(codigos_alvo))
+                    .distinct()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        blocos_por_caso = await self.listar_blocos_ativos_por_casos(
+            [exames_por_codigo[codigo].caso_numero for codigo in codigos_alvo]
+        )
+
+        for cenario in cenarios_demo:
+            codigo = cenario["codigo"]
+            exame = exames_por_codigo.get(codigo)
+            if exame is None or codigo in rodadas_existentes:
+                continue
+
+            etapa_ihq = conclusao_etapa_por_ihq.get(codigo)
+            iniciada_em = (
+                (etapa_ihq.iniciada_em if etapa_ihq and etapa_ihq.iniciada_em else None)
+                or cenario["iniciada_padrao"]
+            )
+            concluida_em = (
+                (etapa_ihq.concluida_em if etapa_ihq and etapa_ihq.concluida_em else None)
+                or cenario["concluida_padrao"]
+            )
+            if codigo == "IH-0001/26" and exame.concluida_tecnicamente_em is None and concluida_em:
+                exame.concluida_tecnicamente_em = concluida_em
+                payload = json.loads(exame.payload) if exame.payload else {}
+                payload["concluidaTecnicamenteEm"] = concluida_em
+                exame.payload = _dump(payload)
+
+            blocos_caso = blocos_por_caso.get(exame.caso_numero, [])
+            preferido = next(
+                (b["codigo"] for b in blocos_caso if b["codigo"].endswith(cenario["sufixo_bloco"])),
+                blocos_caso[0]["codigo"] if blocos_caso else None,
+            )
+            blocos_selecionados = [preferido] if preferido else []
+
+            lab_id = None
+            if cenario["laboratorio_nome"]:
+                lab = existentes_labs[cenario["laboratorio_nome"].upper()]
+                lab_id = lab.id
+
+            rodada = ApRodadaIhq(
+                codigo_interno_ihq=codigo,
+                numero_rodada=1,
+                via_execucao=cenario["via_execucao"],
+                laboratorio_externo_id=lab_id,
+                blocos_selecionados=_dump(blocos_selecionados),
+                status=cenario["status_rodada"],
+                responsavel=_dump(_RESPONSAVEL_IHQ_DEMO),
+                iniciada_em=iniciada_em,
+                enviada_em=cenario["enviada_em"],
+                recebida_em=None,
+                concluida_em=concluida_em,
+                observacao=exame.observacao_tecnica if codigo == "IH-0001/26" else None,
+                criado_em=iniciada_em or agora,
+                atualizado_em=concluida_em or iniciada_em or agora,
+            )
+            self.session.add(rodada)
+            await self.session.flush()
+
+            for nome_anticorpo in cenario["anticorpos"]:
+                anticorpo = existentes_anticorpos[nome_anticorpo.upper()]
+                self.session.add(
+                    ApRodadaIhqAnticorpo(
+                        rodada_ihq_id=rodada.id,
+                        anticorpo_id=anticorpo.id,
+                        disponibilidade_verificada=cenario["disponibilidade"],
+                        observacao_tecnica=None,
+                        status=cenario["status_anticorpo"],
+                        removido_em=None,
+                    )
+                )
+            alteracoes += 1
+
+        await self.session.flush()
+        return alteracoes

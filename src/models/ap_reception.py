@@ -79,7 +79,7 @@ class ApItemMaterial(Base):
 
 
 class ApExameIhq(Base):
-    """Vínculo de IHQ recebido a caso existente, sem execução técnica de IHQ."""
+    """Vínculo de IHQ recebido a caso existente e estado consolidado da bancada de IHQ."""
 
     __tablename__ = "ap_exames_ihq"
 
@@ -90,6 +90,12 @@ class ApExameIhq(Base):
     solicitacao_id: Mapped[str] = mapped_column(
         ForeignKey("ap_solicitacoes.id"), nullable=False, unique=True
     )
+    solicitacao_complementar_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="SOLICITADA", server_default="SOLICITADA", index=True
+    )
+    concluida_tecnicamente_em: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    observacao_tecnica: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[str] = mapped_column(Text, nullable=False)
 
 
