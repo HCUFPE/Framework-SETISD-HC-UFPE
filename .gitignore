@@ -92,6 +92,7 @@ Thumbs.db
 *.sqlite3
 app.db
 server.log
+data/documentos/
 
 # Frontend (Node.js)
 node_modules/

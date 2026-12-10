@@ -9,6 +9,7 @@ import type {
   EtapaCodigo,
   OrigemAtendimento,
   ResultadoConferencia,
+  RodadaIhqResumo,
   SituacaoDevolucao,
   StatusCaso,
   StatusExameIhq,
@@ -322,6 +323,15 @@ export const STATUS_EXAME_IHQ: Record<StatusExameIhq, { rotulo: string; variante
   RESULTADO_RECEBIDO: { rotulo: 'Resultado recebido', variante: 'primary' },
   RESULTADO_REGISTRADO: { rotulo: 'Resultado registrado', variante: 'success' },
   RETORNADA_MICROSCOPIA: { rotulo: 'Retornada à microscopia', variante: 'success' },
+  CANCELADA: { rotulo: 'Cancelada', variante: 'default' },
+};
+
+/** Rótulos e variantes de badge do status das rodadas de IHQ. */
+export const STATUS_RODADA_IHQ: Record<RodadaIhqResumo['status'], { rotulo: string; variante: BadgeVariant }> = {
+  PLANEJADA: { rotulo: 'Planejada', variante: 'info' },
+  EM_EXECUCAO: { rotulo: 'Em execução', variante: 'info' },
+  AGUARDANDO_RESULTADO: { rotulo: 'Aguardando resultado', variante: 'warning' },
+  CONCLUIDA: { rotulo: 'Concluída', variante: 'success' },
   CANCELADA: { rotulo: 'Cancelada', variante: 'default' },
 };
 

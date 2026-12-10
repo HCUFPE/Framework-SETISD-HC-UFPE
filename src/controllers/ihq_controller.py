@@ -675,10 +675,10 @@ class IhqController:
                     detail="A rodada deve manter ao menos um anticorpo ativo.",
                 )
 
-        atualizar_obs = "observacao" in entrada and entrada["observacao"] is not None
+        atualizar_obs = "observacao" in entrada
         observacao = (
-            str(entrada["observacao"]).strip() or None
-            if atualizar_obs
+            (str(entrada["observacao"]).strip() or None)
+            if atualizar_obs and entrada["observacao"] is not None
             else None
         )
         agora = agora_iso()
@@ -766,8 +766,12 @@ class IhqController:
 
         agora = agora_iso()
         responsavel = responsavel_autenticado(usuario)
-        atualizar_obs = "observacao" in entrada and entrada["observacao"] is not None
-        observacao = str(entrada["observacao"]).strip() or None if atualizar_obs else None
+        atualizar_obs = "observacao" in entrada
+        observacao = (
+            (str(entrada["observacao"]).strip() or None)
+            if atualizar_obs and entrada["observacao"] is not None
+            else None
+        )
 
         concluida = await self.ihq.concluir_rodada(
             rodada_id=rodada_id,

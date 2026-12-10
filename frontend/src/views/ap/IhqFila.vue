@@ -174,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import { useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
@@ -278,5 +278,9 @@ watch(
 onMounted(() => {
   atualizar();
   campo.value?.focus();
+});
+
+onUnmounted(() => {
+  if (temporizadorBusca) clearTimeout(temporizadorBusca);
 });
 </script>

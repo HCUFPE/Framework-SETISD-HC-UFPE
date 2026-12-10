@@ -80,5 +80,6 @@ async def baixar_documento(
         path=caminho_arquivo,
         media_type=registro["mimeType"],
         filename=registro["nomeArquivo"],
+        content_disposition_type="inline",
         headers=dict(NO_STORE_HEADERS),
     )

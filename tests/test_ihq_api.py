@@ -464,6 +464,7 @@ def test_documentos_listagem_download_no_store_soft_delete_e_protecao_de_caminho
     assert download.status_code == 200
     assert download.content == conteudo_pdf
     assert download.headers["content-type"].startswith("application/pdf")
+    assert download.headers.get("content-disposition", "").startswith("inline")
     assert "no-store" in download.headers.get("cache-control", "")
     assert client.get(f"{DOCUMENTOS}/{doc_id}/download", headers=token(client, "arquivo")).status_code == 403
 
@@ -991,6 +992,20 @@ def test_bancada_rodadas_multiplas_remocao_logica_e_imutabilidade_rodada_conclui
     assert edicao.status_code == 200, edicao.text
     rodada_editada = edicao.json()["rodada"]
     assert [a["nome"] for a in rodada_editada["anticorpos"]] == ["CD20", "CD3", "CD30"]
+    assert rodada_editada["observacao"] == "Bateria inicial concluída internamente"
+
+    # Enviar {"observacao": None} limpa explicitamente o campo na rodada.
+    limpeza_obs = demo_client.put(
+        RODADAS_IHQ,
+        headers=cabecalho,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada_1_id,
+            "observacao": None,
+        },
+    )
+    assert limpeza_obs.status_code == 200, limpeza_obs.text
+    assert limpeza_obs.json()["rodada"]["observacao"] is None
 
     # Remoção lógica: Ki-67 permanece na tabela com `removido_em` preenchido (sem DELETE físico).
     banco = demo_client.app.state.app_db.engine.url.database

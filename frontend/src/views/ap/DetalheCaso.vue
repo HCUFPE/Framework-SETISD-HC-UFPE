@@ -297,8 +297,8 @@
                           <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
                             {{ rodada.viaExecucao === 'INTERNA' ? 'Interna' : 'Externa' }}
                           </Badge>
-                          <Badge :variant="rodada.status === 'CONCLUIDA' ? 'success' : rodada.status === 'AGUARDANDO_RESULTADO' ? 'warning' : 'default'" size="sm">
-                            {{ rotuloStatusRodadaIhq(rodada.status) }}
+                          <Badge :variant="STATUS_RODADA_IHQ[rodada.status].variante" size="sm">
+                            {{ STATUS_RODADA_IHQ[rodada.status].rotulo }}
                           </Badge>
                         </div>
                         <span class="text-xs text-gray-500">
@@ -495,6 +495,7 @@ import {
   STATUS_CASO,
   STATUS_EXAME_IHQ,
   STATUS_NAO_CONFORMIDADE,
+  STATUS_RODADA_IHQ,
   TIPOS_EXAME,
   TIPOS_ITEM_MATERIAL,
   casoEstaAtivo,
@@ -579,17 +580,6 @@ const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
     return STATUS_EXAME_IHQ[derivado.status as StatusExameIhq]?.rotulo ?? derivado.status;
   }
   return STATUS_CASO[derivado.status as StatusCaso]?.rotulo ?? derivado.status;
-};
-
-const rotuloStatusRodadaIhq = (status: string): string => {
-  const mapa: Record<string, string> = {
-    PLANEJADA: 'Planejada',
-    EM_EXECUCAO: 'Em execução',
-    AGUARDANDO_RESULTADO: 'Aguardando resultado',
-    CONCLUIDA: 'Concluída',
-    CANCELADA: 'Cancelada',
-  };
-  return mapa[status] ?? status;
 };
 
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {

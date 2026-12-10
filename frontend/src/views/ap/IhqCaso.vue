@@ -117,8 +117,8 @@
                 <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
                   {{ rodada.viaExecucao === 'INTERNA' ? 'Interna' : 'Externa' }}
                 </Badge>
-                <Badge :variant="varianteStatusRodada(rodada.status)" size="sm">
-                  {{ rotuloStatusRodada(rodada.status) }}
+                <Badge :variant="STATUS_RODADA_IHQ[rodada.status].variante" size="sm">
+                  {{ STATUS_RODADA_IHQ[rodada.status].rotulo }}
                 </Badge>
                 <span v-if="rodada.laboratorioExternoNome" class="text-xs text-gray-600">
                   · {{ rodada.laboratorioExternoNome }}
@@ -393,13 +393,13 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
 import { ArrowLeftIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
-import Badge, { type BadgeVariant } from '../../components/Badge.vue';
+import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
-import { STATUS_EXAME_IHQ } from '../../constants/ap';
+import { STATUS_EXAME_IHQ, STATUS_RODADA_IHQ } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
@@ -452,24 +452,6 @@ const observacaoConsolidada = computed(
 const rodadaEditavel = (rodada: RodadaIhqResumo): boolean =>
   Boolean(bancada.value?.editavel && rodada.status === 'EM_EXECUCAO' && rodada.viaExecucao === 'INTERNA');
 
-function rotuloStatusRodada(status: RodadaIhqResumo['status']): string {
-  const mapa: Record<RodadaIhqResumo['status'], string> = {
-    PLANEJADA: 'Planejada',
-    EM_EXECUCAO: 'Em execução',
-    AGUARDANDO_RESULTADO: 'Aguardando resultado',
-    CONCLUIDA: 'Concluída',
-    CANCELADA: 'Cancelada',
-  };
-  return mapa[status] ?? status;
-}
-
-function varianteStatusRodada(status: RodadaIhqResumo['status']): BadgeVariant {
-  if (status === 'CONCLUIDA') return 'success';
-  if (status === 'AGUARDANDO_RESULTADO') return 'warning';
-  if (status === 'CANCELADA') return 'default';
-  return 'info';
-}
-
 function rotuloStatusAnticorpo(status: AnticorpoRodadaResumo['status']): string {
   const mapa: Record<AnticorpoRodadaResumo['status'], string> = {
     SOLICITADO: 'Solicitado',
@@ -521,6 +503,9 @@ async function recarregar(): Promise<void> {
   carregando.value = true;
   erroCarga.value = null;
   erroAcao.value = null;
+  novaRodada.blocosSelecionados = [];
+  novaRodada.anticorpoIds = [];
+  novaRodada.observacao = '';
   try {
     await store.abrirBancada(props.numero);
     sincronizarRascunhos();
@@ -540,6 +525,7 @@ async function assumir(): Promise<void> {
     await recarregar();
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
   } finally {
     assumindo.value = false;
   }
@@ -578,10 +564,12 @@ async function criarNovaRodada(): Promise<void> {
   erroAcao.value = null;
   if (!novaRodada.blocosSelecionados.length) {
     erroAcao.value = 'Selecione ao menos um bloco ativo do caso de origem.';
+    toast.error(erroAcao.value);
     return;
   }
   if (!novaRodada.anticorpoIds.length) {
     erroAcao.value = 'Selecione ao menos um anticorpo do catálogo.';
+    toast.error(erroAcao.value);
     return;
   }
   ocupado.value = 'nova-rodada';
@@ -598,6 +586,7 @@ async function criarNovaRodada(): Promise<void> {
     toast.success(`Rodada ${res.rodada.numeroRodada} iniciada.`);
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;
   }
@@ -624,6 +613,7 @@ async function salvarRodada(rodadaId: number): Promise<void> {
     toast.success('Alterações da rodada salvas.');
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;
   }
@@ -633,6 +623,19 @@ async function fecharRodada(rodadaId: number): Promise<void> {
   if (!bancada.value || !rascunhos[rodadaId]) return;
   const rascunho = rascunhos[rodadaId];
   erroAcao.value = null;
+  const pendentes = rascunho.anticorpos.filter(
+    (a) => a.status === 'SOLICITADO' || a.status === 'PENDENTE',
+  );
+  if (pendentes.length) {
+    erroAcao.value = `Existem anticorpos pendentes na rodada: ${pendentes.map((a) => a.nome).join(', ')}.`;
+    toast.error(erroAcao.value);
+    return;
+  }
+  if (!rascunho.anticorpos.some((a) => a.status === 'EXECUTADO')) {
+    erroAcao.value = 'A rodada exige ao menos um anticorpo com status Executado para ser concluída.';
+    toast.error(erroAcao.value);
+    return;
+  }
   ocupado.value = `concluir-${rodadaId}`;
   try {
     // Salva alterações locais pendentes antes de concluir a rodada.
@@ -656,6 +659,7 @@ async function fecharRodada(rodadaId: number): Promise<void> {
     toast.success(`Rodada ${res.rodada.numeroRodada} concluída.`);
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;
   }
@@ -674,6 +678,7 @@ async function concluirEtapaTecnica(): Promise<void> {
     toast.success(`Etapa técnica da IHQ ${bancada.value.exame.codigoInternoIhq} concluída.`);
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;
   }
