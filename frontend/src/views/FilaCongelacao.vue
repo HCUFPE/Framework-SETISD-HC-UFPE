@@ -1,5 +1,22 @@
 <template>
   <div class="space-y-4">
+    <div v-if="abas.length" class="flex flex-wrap items-center gap-2">
+      <button
+        v-for="aba in abas"
+        :key="aba.key"
+        type="button"
+        :class="[
+          'px-3.5 py-1.5 rounded-full text-[13px] font-medium transition border shadow-sm',
+          aba.key === 'congelacao'
+            ? 'bg-[#0b5c6b] text-white border-[#0b5c6b]'
+            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+        ]"
+        @click="router.push(aba.route)"
+      >
+        {{ aba.label }} · {{ aba.count }}
+      </button>
+    </div>
+
     <section class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bg-white shadow-paper rounded-lg">
       <div>
         <h2 class="text-lg font-bold text-gray-800">CO aguardando a congelação</h2>
@@ -64,9 +81,12 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { listarFilaDaCongelacao, type Congelacao } from '../stores/congelacao';
+import { microscopiaService } from '../services/microscopiaService';
+import type { AbaSetor } from '../services/ihqService';
 import { formatarMomento, mensagemDeErro } from '../stores/recebimento';
 
 const router = useRouter();
+const abas = ref<AbaSetor[]>([]);
 const fila = ref<Congelacao[]>([]);
 const carregando = ref(false);
 const erro = ref<string | null>(null);
@@ -78,7 +98,12 @@ async function carregar() {
   carregando.value = true;
   erro.value = null;
   try {
-    fila.value = await listarFilaDaCongelacao();
+    const [lista, filaMicro] = await Promise.all([
+      listarFilaDaCongelacao(),
+      microscopiaService.listarFila().catch(() => null),
+    ]);
+    fila.value = lista;
+    if (filaMicro?.abas) abas.value = filaMicro.abas;
   } catch (falha) {
     erro.value = mensagemDeErro(falha, 'Não foi possível carregar a fila da Congelação.');
   } finally {

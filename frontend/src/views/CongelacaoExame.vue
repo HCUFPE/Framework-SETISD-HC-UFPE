@@ -1,60 +1,59 @@
 <template>
   <div class="space-y-4">
-    <router-link to="/filas/congelacao" class="inline-block text-sm font-bold text-paper-primary-hover hover:underline">
-      ← Voltar para a fila da Congelação
-    </router-link>
-
     <p v-if="carregando" class="px-4 py-6 bg-white shadow-paper rounded-lg text-center text-gray-500">Carregando a congelação...</p>
     <p v-else-if="erro" class="px-4 py-6 bg-white shadow-paper rounded-lg text-center text-red-700">{{ erro }}</p>
 
     <template v-else-if="congelacao">
-      <section class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="cabecalho-congelacao">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p class="text-sm text-gray-600">Congelação (CO)</p>
-            <p class="text-4xl font-extrabold text-gray-900">{{ congelacao.numero_interno }}</p>
-            <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold text-white">Urgente</span>
-            <span
-              v-if="congelacao.concluida"
-              class="inline-block mt-1 ml-1 px-2 py-0.5 rounded-full bg-green-100 text-xs font-bold text-green-800"
-            >
-              Concluída em {{ formatarMomento(congelacao.concluido_em) }}
-            </span>
-          </div>
-          <ol class="flex flex-wrap items-center gap-2 text-sm" aria-label="Etapas da congelação" data-testid="etapas-congelacao">
-            <li v-for="(etapa, indice) in congelacao.etapas" :key="etapa.etapa" class="flex items-center gap-2">
-              <span
-                class="px-3 py-1 rounded-full font-bold"
-                :class="
-                  etapa.feita
-                    ? 'bg-green-100 text-green-800'
-                    : etapa.etapa === proximaEtapa
-                      ? 'bg-paper-primary text-white'
-                      : 'bg-gray-100 text-gray-500'
-                "
-              >
-                {{ etapa.feita ? '✓ ' : '' }}{{ etapa.rotulo }}
-              </span>
-              <span v-if="indice < congelacao.etapas.length - 1" class="text-gray-400" aria-hidden="true">→</span>
-            </li>
-          </ol>
-        </div>
-      </section>
+      <CabecalhoExame
+        voltar-para="/filas/congelacao"
+        voltar-texto="Voltar para a fila da Congelação"
+        :numero-interno="congelacao.numero_interno"
+        :resumo-inline="resumoCabecalho"
+        :status-pill-texto="plantaoPillTexto"
+        :etapas="congelacao.etapas"
+        :situacao-badge="
+          congelacao.concluida
+            ? { texto: `Concluída em ${formatarMomento(congelacao.concluido_em)}`, cor: 'green' }
+            : null
+        "
+        etapas-aria-label="Etapas da congelação"
+        header-test-id="cabecalho-congelacao"
+        etapas-test-id="etapas-congelacao"
+      />
 
+      <!-- Card 1: Dados da solicitação -->
       <section class="px-5 py-4 bg-white shadow-paper rounded-lg" data-testid="dados-aghu">
-        <h2 class="mb-1 text-xs font-bold tracking-wider text-gray-500 uppercase">Dados do AGHU (somente leitura)</h2>
+        <h2 class="mb-3 text-base font-bold text-gray-800">Dados da solicitação</h2>
         <p v-if="congelacao.aviso_aghu" class="mb-2 text-sm font-medium text-orange-800">{{ congelacao.aviso_aghu }}</p>
-        <dl class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4 text-sm">
-          <div><dt class="text-gray-500">Nº interno</dt><dd class="font-bold">{{ congelacao.numero_interno }}</dd></div>
-          <div><dt class="text-gray-500">Solicitação AGHU</dt><dd class="font-bold">{{ congelacao.codigo_solicitacao }}</dd></div>
-          <div><dt class="text-gray-500">Paciente</dt><dd class="font-bold">{{ congelacao.aghu?.nome_paciente || '—' }}</dd></div>
-          <div><dt class="text-gray-500">Registro</dt><dd class="font-bold">{{ congelacao.aghu?.prontuario ?? congelacao.prontuario ?? '—' }}</dd></div>
-          <div><dt class="text-gray-500">Sexo</dt><dd class="font-bold">{{ formatarSexo(congelacao.aghu?.sexo) }}</dd></div>
-          <div><dt class="text-gray-500">Data</dt><dd class="font-bold">{{ congelacao.aghu?.data_solicitacao ? formatarDia(congelacao.aghu.data_solicitacao) : '—' }}</dd></div>
+        <dl class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-3 text-sm">
           <div>
-            <dt class="text-gray-500">Material</dt>
-            <dd class="font-bold">
-              <span v-for="amostra in congelacao.amostras" :key="amostra.numero_amostra" class="block">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Nº CONGELA</dt>
+            <dd class="font-semibold text-gray-900">{{ congelacao.numero_interno }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">SOLICITAÇÃO AGHU</dt>
+            <dd class="font-semibold text-gray-900">{{ congelacao.codigo_solicitacao }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">PACIENTE</dt>
+            <dd class="font-semibold text-gray-900">{{ congelacao.aghu?.nome_paciente || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">REGISTRO</dt>
+            <dd class="font-semibold text-gray-900">{{ congelacao.aghu?.prontuario ?? congelacao.prontuario ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">SEXO</dt>
+            <dd class="font-semibold text-gray-900">{{ formatarSexo(congelacao.aghu?.sexo) }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">DATA</dt>
+            <dd class="font-semibold text-gray-900">{{ congelacao.aghu?.data_solicitacao ? formatarDia(congelacao.aghu.data_solicitacao) : '—' }}</dd>
+          </div>
+          <div class="col-span-2 lg:col-span-4">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">MATERIAL</dt>
+            <dd class="font-semibold text-gray-900">
+              <span v-for="amostra in congelacao.amostras" :key="amostra.numero_amostra" class="mr-3">
                 {{ amostra.descricao_material || amostra.descricao_informada || amostra.sigla_exame }}
               </span>
             </dd>
@@ -62,44 +61,85 @@
         </dl>
       </section>
 
-      <section class="px-5 py-4 bg-white shadow-paper rounded-lg space-y-4" data-testid="dados-congelacao">
+      <!-- Card 2: Congelação (Residente, Patologista responsável, Qtde de lâminas) -->
+      <section class="px-5 py-4 bg-white shadow-paper rounded-lg space-y-3" data-testid="dados-congelacao">
         <h2 class="text-base font-bold text-gray-800">Congelação</h2>
-        <p class="text-sm text-gray-600">Cortes e coloração no criostato, na bancada da congelação.</p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="form-group">
+          <div class="form-group mb-0">
             <label for="residente" class="form-label">Residente</label>
-            <input id="residente" v-model="formulario.residente" type="text" maxlength="100" autocomplete="off" class="form-control" :disabled="somenteLeitura" placeholder="Login do residente">
+            <select
+              id="residente"
+              v-model="formulario.residente"
+              class="form-control"
+              :disabled="somenteLeitura"
+            >
+              <option value="">Selecionar residente</option>
+              <option v-if="residenteCustomizado" :value="residenteCustomizado">{{ residenteCustomizado }}</option>
+              <option v-for="prof in residentes" :key="prof.login" :value="prof.login">
+                {{ prof.nome }}
+              </option>
+            </select>
           </div>
-          <div class="form-group">
+          <div class="form-group mb-0">
             <label for="patologista" class="form-label">Patologista responsável</label>
-            <input id="patologista" v-model="formulario.patologista" type="text" maxlength="100" autocomplete="off" class="form-control" :disabled="somenteLeitura" placeholder="Login do patologista">
+            <select
+              id="patologista"
+              v-model="formulario.patologista"
+              class="form-control"
+              :disabled="somenteLeitura"
+            >
+              <option value="">Selecionar patologista</option>
+              <option v-if="patologistaCustomizado" :value="patologistaCustomizado">{{ patologistaCustomizado }}</option>
+              <option v-for="prof in patologistas" :key="prof.login" :value="prof.login">
+                {{ prof.nome }}
+              </option>
+            </select>
           </div>
-          <div class="form-group">
-            <label for="laminas" class="form-label">Quantidade de lâminas</label>
-            <input id="laminas" v-model.number="formulario.laminas" type="number" min="1" step="1" class="form-control" :disabled="somenteLeitura">
+          <div class="form-group mb-0">
+            <label for="laminas" class="form-label">Qtde de lâminas</label>
+            <input
+              id="laminas"
+              v-model.number="formulario.laminas"
+              type="number"
+              min="1"
+              step="1"
+              class="form-control"
+              :disabled="somenteLeitura"
+            >
           </div>
         </div>
+        <p v-if="laminasInvalidas" class="text-sm font-medium text-red-700">
+          A quantidade de lâminas deve ser um número inteiro a partir de 1.
+        </p>
+      </section>
 
-        <div class="form-group">
-          <label for="laudo" class="form-label">Laudo da congelação</label>
-          <textarea
-            id="laudo"
-            v-model="formulario.laudo"
-            rows="8"
-            maxlength="20000"
-            class="form-control"
-            :disabled="somenteLeitura"
-            placeholder="Texto livre, escrito pelo patologista"
-            data-testid="laudo-texto"
-          />
+      <!-- Card 3: Laudo da congelação -->
+      <section class="px-5 py-4 bg-white shadow-paper rounded-lg space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-bold text-gray-800">Laudo da congelação</h2>
+          <button
+            type="button"
+            class="px-3 py-1.5 rounded border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            :disabled="!formulario.laudo.trim() || ocupado !== null"
+            data-testid="exportar-pdf-congelacao"
+            @click="exportarPdf"
+          >
+            Exportar PDF
+          </button>
         </div>
 
-        <p v-if="laminasInvalidas" class="text-sm font-medium text-red-700">A quantidade de lâminas deve ser um número inteiro a partir de 1.</p>
+        <textarea
+          id="laudo"
+          v-model="formulario.laudo"
+          rows="7"
+          maxlength="20000"
+          class="form-control"
+          :disabled="somenteLeitura"
+          placeholder="Texto livre, escrito pelo patologista"
+          data-testid="laudo-texto"
+        />
 
-        <div class="flex flex-wrap items-center gap-3">
-          <Button v-if="!somenteLeitura" variant="primary" :disabled="!alterado || laminasInvalidas" :loading="ocupado === 'salvar'" @click="salvar">
-            Salvar
-          </Button>
+        <div class="flex flex-wrap items-center gap-4 pt-1">
           <button
             type="button"
             class="px-4 py-2 rounded border border-paper-primary bg-white text-sm font-bold text-paper-primary-hover hover:bg-cyan-50 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -109,14 +149,11 @@
           >
             Copiar laudo
           </button>
-          <span v-if="copiado" class="text-sm font-bold text-green-700" role="status">Laudo copiado. Cole no AGHU.</span>
-        </div>
 
-        <div class="pt-3 border-t border-gray-200">
-          <label class="flex items-center gap-2 min-h-11 text-sm font-bold text-gray-800" :class="{ 'cursor-pointer': podeMarcar }">
+          <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-800" :class="{ 'cursor-pointer': podeMarcar }">
             <input
               type="checkbox"
-              class="h-5 w-5"
+              class="h-4 w-4 accent-paper-primary"
               :checked="congelacao.laudo_copiado_aghu"
               :disabled="!podeMarcar"
               data-testid="laudo-registrado-aghu"
@@ -124,44 +161,82 @@
             >
             Laudo registrado no AGHU
           </label>
-          <p class="text-xs text-gray-600">
-            O registro no AGHU é manual: copie o laudo, cole no AGHU e marque aqui. O sistema não escreve no AGHU.
-          </p>
-          <p v-if="congelacao.laudo_copiado_aghu" class="text-sm text-gray-700">
+
+          <span v-if="copiado" class="text-sm font-bold text-green-700" role="status">Laudo copiado. Cole no AGHU.</span>
+          <span v-else-if="congelacao.laudo_copiado_aghu" class="text-xs text-gray-600">
             Marcado por {{ congelacao.laudo_copiado_por }} em {{ formatarMomento(congelacao.laudo_copiado_em) }}.
-          </p>
-          <p v-else-if="alterado && !somenteLeitura" class="text-xs text-orange-800">Salve as alterações antes de marcar.</p>
+          </span>
+          <span v-else-if="alterado && !somenteLeitura" class="text-xs text-orange-800">
+            Salve as alterações antes de marcar.
+          </span>
         </div>
       </section>
 
+      <!-- Barra inferior de ações -->
       <div
         v-if="!somenteLeitura"
-        class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-5 py-3 bg-white border border-gray-300 rounded-lg"
+        class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-5 py-3 bg-white shadow-paper border border-gray-200 rounded-lg"
       >
-        <p class="text-sm text-gray-700" data-testid="pendencia-conclusao">
+        <p class="text-xs sm:text-sm text-gray-600" data-testid="pendencia-conclusao">
           <template v-if="alterado">Há alterações não salvas.</template>
-          <template v-else-if="congelacao.faltando_para_concluir.length">Para concluir, falta: {{ congelacao.faltando_para_concluir.join(', ') }}.</template>
-          <template v-else>Pronta para concluir. O CO sai da fila e segue para o Arquivo.</template>
+          <template v-else-if="congelacao.faltando_para_concluir.length">
+            Para concluir, falta: {{ congelacao.faltando_para_concluir.join(', ') }}.
+          </template>
+          <template v-else>
+            O laudo é registrado no AGHU manualmente, copiando o texto acima.
+          </template>
         </p>
-        <Button
-          variant="primary"
-          :disabled="alterado || congelacao.faltando_para_concluir.length > 0"
-          :loading="ocupado === 'concluir'"
-          data-testid="concluir-congelacao"
-          @click="concluir"
-        >
-          Concluir congelação
-        </Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="px-4 py-2 rounded border border-gray-300 bg-white text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            :disabled="!alterado || laminasInvalidas || ocupado !== null"
+            @click="salvar"
+          >
+            {{ ocupado === 'salvar' ? 'Salvando...' : 'Salvar' }}
+          </button>
+          <Button
+            variant="primary"
+            :disabled="alterado || congelacao.faltando_para_concluir.length > 0"
+            :loading="ocupado === 'concluir'"
+            data-testid="concluir-congelacao"
+            @click="concluir"
+          >
+            Concluir congelação
+          </Button>
+        </div>
       </div>
+      <LaudoImpresso
+        :ativo="imprimindoPdf"
+        titulo-laudo="Laudo Transoperatório de Congelação (CO)"
+        :numero-interno="congelacao.numero_interno"
+        :codigo-solicitacao="congelacao.codigo_solicitacao"
+        :nome-paciente="congelacao.aghu?.nome_paciente"
+        :prontuario="congelacao.aghu?.prontuario ?? congelacao.prontuario"
+        :origem-clinica="congelacao.origem"
+        tipo-exame="Congelação (CO)"
+        :amostras="
+          congelacao.amostras.map((a) => ({
+            numero: a.numero_amostra,
+            descricao: a.descricao_material || a.descricao_informada || a.sigla_exame,
+          }))
+        "
+        :texto-laudo="formulario.laudo"
+        :patologista="formulario.patologista"
+        :residente="formulario.residente"
+      />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import Button from '../components/Button.vue';
+import CabecalhoExame from '../components/CabecalhoExame.vue';
+import LaudoImpresso from '../components/LaudoImpresso.vue';
+import { microscopiaService, type Profissional } from '../services/microscopiaService';
 import {
   concluirCongelacao,
   copiarParaAreaDeTransferencia,
@@ -184,7 +259,48 @@ const carregando = ref(true);
 const erro = ref<string | null>(null);
 const ocupado = ref<'salvar' | 'copiar' | 'registro' | 'concluir' | null>(null);
 const copiado = ref(false);
+const imprimindoPdf = ref(false);
+const profissionais = ref<Profissional[]>([]);
 const formulario = reactive({ residente: '', patologista: '', laminas: null as number | null, laudo: '' });
+
+const residentes = computed(() => profissionais.value.filter((p) => p.perfil === 'RESIDENTE'));
+const patologistas = computed(() => profissionais.value.filter((p) => p.perfil === 'PATOLOGISTA'));
+
+const residenteCustomizado = computed(() => {
+  const atual = formulario.residente.trim();
+  if (!atual) return '';
+  return residentes.value.some((p) => p.login === atual) ? '' : atual;
+});
+
+const patologistaCustomizado = computed(() => {
+  const atual = formulario.patologista.trim();
+  if (!atual) return '';
+  return patologistas.value.some((p) => p.login === atual) ? '' : atual;
+});
+
+const resumoCabecalho = computed(() => {
+  const c = congelacao.value;
+  if (!c) return '';
+  const partes = [
+    c.aghu?.nome_paciente || `Pront. ${c.prontuario ?? '—'}`,
+    c.origem,
+    c.amostras?.[0]?.descricao_material || c.amostras?.[0]?.descricao_informada || '',
+  ].filter(Boolean);
+  return partes.join(' · ');
+});
+
+const plantaoPillTexto = computed(() => {
+  const nomes: string[] = [];
+  if (formulario.residente.trim()) {
+    const r = residentes.value.find((p) => p.login === formulario.residente.trim());
+    nomes.push(r ? r.nome : formulario.residente.trim());
+  }
+  if (formulario.patologista.trim()) {
+    const p = patologistas.value.find((x) => x.login === formulario.patologista.trim());
+    nomes.push(p ? p.nome : formulario.patologista.trim());
+  }
+  return nomes.length ? `Plantão: ${nomes.join(' e ')}` : 'Sem plantonista definido';
+});
 
 const somenteLeitura = computed(() => congelacao.value?.concluida ?? true);
 const laminasInvalidas = computed(
@@ -203,7 +319,6 @@ const alterado = computed(() => {
 const podeMarcar = computed(
   () => !somenteLeitura.value && !alterado.value && !!congelacao.value?.laudo_texto && ocupado.value === null,
 );
-const proximaEtapa = computed(() => congelacao.value?.etapas.find((etapa) => !etapa.feita)?.etapa ?? null);
 
 function preencherFormulario(dados: Congelacao) {
   formulario.residente = dados.residente_id ?? '';
@@ -223,13 +338,25 @@ async function carregar() {
   carregando.value = true;
   erro.value = null;
   try {
-    congelacao.value = await obterCongelacao(exameId);
+    const [dados, listaProf] = await Promise.all([
+      obterCongelacao(exameId),
+      microscopiaService.listarProfissionais(['RESIDENTE', 'PATOLOGISTA']).catch(() => []),
+    ]);
+    congelacao.value = dados;
+    profissionais.value = listaProf;
     preencherFormulario(congelacao.value);
   } catch (falha) {
     erro.value = mensagemDeErro(falha, 'Não foi possível abrir a congelação.');
   } finally {
     carregando.value = false;
   }
+}
+
+async function exportarPdf() {
+  imprimindoPdf.value = true;
+  await nextTick();
+  window.print();
+  imprimindoPdf.value = false;
 }
 
 async function salvar(): Promise<boolean> {
