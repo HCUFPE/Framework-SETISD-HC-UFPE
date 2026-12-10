@@ -26,4 +26,13 @@
 - [x] 4.1 `uv run pytest`
 - [x] 4.2 `uv run python audit_framework.py .` com 100%
 - [x] 4.3 `npx vue-tsc --noEmit` em `frontend/`
-- [ ] 4.4 Verificar a tela no navegador (login `admin` e um perfil sem acesso)
+- [x] 4.4 Verificar a tela no navegador (login `admin` e um perfil sem acesso) — feito na revisão do PR #14
+
+## 5. Ajustes da revisão do PR #14
+
+- [x] 5.1 (2.1) Concluídos: Aprovação concluída na janela e status `LAUDO_CONCLUIDO`, `EM_ARQUIVAMENTO` ou `ARQUIVADO`; caso arquivado no teste de contagens e na spec.
+- [x] 5.2 (2.2) Linha da Recepção com solicitações aguardando (só COUNT em `ap_solicitacoes`); teste de anonimização com solicitações.
+- [x] 5.3 (2.4) Nota "As contagens somam todos os tipos de exame" na tela; quebra por tipo em Pendências.
+- [x] 5.4 (2.5) Corrigir no design a frase sobre as datas fixas da carga demo.
+- [x] 5.5 (2.7) Delta de app-navigation como MODIFIED; requisito do resumo dividido, com caso ativo e entrada na etapa em cenários próprios.
+- [x] 5.6 (2.8) Selo de urgentes em minúsculas, prazo separado do selo, ordem de `ETAPAS`, "Atualizado em" no fuso de Recife e estado vazio único.

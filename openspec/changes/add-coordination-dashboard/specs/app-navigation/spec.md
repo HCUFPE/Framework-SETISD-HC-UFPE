@@ -1,18 +1,19 @@
 # Spec Delta: app-navigation
 
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: Seção "Gestão" do menu lateral
-O menu lateral SHALL exibir, após os itens principais, a seção "Gestão" com o item "Painel da Coordenação" (`/painel`). A seção SHALL aparecer somente para usuários com `painel:consultar`, e o acesso direto à rota sem a permissão SHALL ser recusado.
+### Requirement: Seções do menu lateral
+O menu lateral SHALL exibir uma lista principal com os itens de trabalho permitidos à sessão, filtrados pelas permissões do usuário, seguida da seção "Gestão", com título. A seção "Gestão" contém o item "Painel da Coordenação" (`/painel`) e SHALL aparecer somente para usuários com a permissão `painel:consultar`. O acesso direto à rota `/painel` sem a permissão SHALL ser recusado.
 
-#### Scenario: Coordenação abre o sistema
-- **WHEN** um usuário com `painel:consultar` vê o menu expandido
-- **THEN** a seção "Gestão" aparece com o item "Painel da Coordenação"
+#### Scenario: Usuário com acesso ao painel
+- **WHEN** um usuário com `painel:consultar` vê o menu lateral expandido
+- **THEN** são exibidos a lista principal com os itens permitidos e, abaixo dela, a seção "Gestão" com o item "Painel da Coordenação"
 
-#### Scenario: Usuário sem a permissão
+#### Scenario: Usuário sem acesso ao painel
 - **WHEN** o usuário não possui `painel:consultar`
-- **THEN** a seção "Gestão" não é exibida
+- **THEN** a seção "Gestão" e o item "Painel da Coordenação" não são exibidos
+- **AND** o acesso direto à rota `/painel` é recusado
 
 #### Scenario: Menu recolhido
-- **WHEN** o menu está recolhido
-- **THEN** o título da seção fica oculto visualmente e o item continua acessível pelo ícone, com o nome como dica
+- **WHEN** o usuário recolhe o menu lateral
+- **THEN** o título da seção é ocultado e os itens continuam acessíveis pelos ícones, com o nome exibido como dica
