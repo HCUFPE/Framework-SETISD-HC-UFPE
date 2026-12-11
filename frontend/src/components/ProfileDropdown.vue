@@ -1,7 +1,14 @@
 <template>
   <div class="relative">
-    <button @click="isOpen = !isOpen" class="relative z-10 block h-10 w-10 rounded-full overflow-hidden border-2 border-gray-600 focus:outline-none focus:border-white transition-transform active:scale-95">
-      <UserCircleIcon class="h-full w-full text-gray-600" />
+    <button
+      type="button"
+      :aria-expanded="isOpen"
+      aria-label="Abrir o menu do usuário"
+      class="relative z-10 flex h-9 w-9 items-center justify-center rounded-full bg-paper-primary text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-paper-primary focus-visible:ring-offset-2 transition-transform active:scale-95"
+      @click="isOpen = !isOpen"
+    >
+      <span v-if="iniciais">{{ iniciais }}</span>
+      <UserCircleIcon v-else class="h-full w-full" />
     </button>
 
     <div v-if="isOpen" @click="isOpen = false" class="fixed inset-0 h-full w-full z-10"></div>
@@ -62,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UserCircleIcon, ArrowLeftOnRectangleIcon, BriefcaseIcon, BuildingOffice2Icon, IdentificationIcon } from '@heroicons/vue/24/outline';
 import { useAuthStore } from '../stores/auth';
@@ -71,6 +78,15 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const isOpen = ref(false);
+
+/** Iniciais do nome (primeiro e último), para o avatar. */
+const iniciais = computed(() => {
+  const nome = authStore.user?.displayName?.[0] || authStore.user?.givenName?.[0] || authStore.user?.username || '';
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return '';
+  const ultima = partes.length > 1 ? partes[partes.length - 1][0] : '';
+  return (partes[0][0] + ultima).toUpperCase();
+});
 
 const handleLogout = async () => {
   await authStore.logout(router);

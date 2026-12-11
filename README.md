@@ -100,6 +100,7 @@ cp .env.example .env
 ### 2. Executar em Modo Desenvolvimento (Hot Reload)
 Executa o Backend (`http://localhost:8000`) e o Frontend Vite (`http://localhost:5173`) em paralelo:
 ```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ./dev.sh
 ```
 
