@@ -33,13 +33,25 @@
         <span class="sr-only">({{ textoEstado[etapa.estado] }})</span>
       </li>
     </ol>
+    <!--
+      IHQ-D01: a IHQ corre em paralelo ao HP e não entra na sequência linear. O estado de cada
+      exame vem de `ap_exames_ihq.status`, nunca do status do caso.
+    -->
+    <ul v-if="ihqsParalelas.length" class="mt-4 flex flex-wrap items-center gap-2 text-xs" aria-label="IHQ em paralelo">
+      <li class="font-semibold text-gray-600">IHQ em paralelo:</li>
+      <li v-for="ihq in ihqsParalelas" :key="ihq.codigoInternoIhq" class="flex items-center gap-1.5">
+        <span class="whitespace-nowrap font-semibold text-gray-800">{{ ihq.codigoInternoIhq }}</span>
+        <Badge size="sm" :variant="STATUS_EXAME_IHQ[ihq.status].variante">{{ STATUS_EXAME_IHQ[ihq.status].rotulo }}</Badge>
+      </li>
+    </ul>
   </nav>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CheckIcon, XMarkIcon } from '@heroicons/vue/24/outline';
-import { ETAPAS, STATUS_CASO, fluxoDoCaso } from '../../../constants/ap';
+import Badge from '../../Badge.vue';
+import { ETAPAS, STATUS_CASO, STATUS_EXAME_IHQ, fluxoDoCaso } from '../../../constants/ap';
 import type { CasoAp, EtapaCodigo } from '../../../types/ap';
 
 type Estado = 'concluida' | 'atual' | 'futura' | 'interrompida';
@@ -74,7 +86,7 @@ const textoEstado: Record<Estado, string> = {
 /** Etapas do fluxo do tipo com o estado de cada uma conforme a etapa atual e o status do caso. */
 const etapas = computed(() => {
   const caso = props.caso;
-  const fluxo = fluxoDoCaso(caso.tipoExame, caso.ihqs.length > 0);
+  const fluxo = fluxoDoCaso(caso.tipoExame, false);
   const atual = caso.etapaAtual === null ? fluxo.length : fluxo.indexOf(caso.etapaAtual);
   const interrompido = caso.status === 'DEVOLVIDO' || caso.status === 'CANCELADO';
   // A ocorrência ativa da etapa (`caso_etapa`) diz se o material já chegou; sem ela, vale o status do caso.
@@ -90,6 +102,9 @@ const etapas = computed(() => {
     return { codigo, estado: 'atual', detalhe: aguardando ? 'Aguardando chegada' : 'Em andamento' };
   });
 });
+
+/** IHQs do caso com o status próprio do exame (as canceladas aparecem como "Cancelada"). */
+const ihqsParalelas = computed(() => props.caso.ihqs);
 
 /** Largura mínima de cada etapa: cabe “Processamento técnico” em duas linhas e o conector. */
 const LARGURA_MINIMA_ETAPA = 96;

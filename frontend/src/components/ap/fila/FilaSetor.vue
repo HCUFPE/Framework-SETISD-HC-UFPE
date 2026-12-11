@@ -2,30 +2,16 @@
   <div class="space-y-4">
     <p class="text-sm text-gray-600">{{ descricao }}</p>
 
-    <Card>
-      <form class="flex flex-col gap-3 sm:flex-row sm:items-end" novalidate @submit.prevent="assumir(codigo)">
-        <div class="flex-1">
-          <label :for="`${prefixo}-leitura`" class="form-label">Ler etiqueta ou número interno</label>
-          <input
-            :id="`${prefixo}-leitura`"
-            ref="campo"
-            v-model="codigo"
-            type="text"
-            autocomplete="off"
-            :placeholder="placeholder"
-            :aria-invalid="erroLeitura ? 'true' : undefined"
-            :aria-describedby="`${prefixo}-leitura-mensagem`"
-            :class="erroLeitura ? 'border-2 border-paper-danger' : ''"
-            class="form-control h-12 text-lg font-bold tracking-wider tabular-nums placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
-            @input="erroLeitura = null"
-          />
-        </div>
-        <Button type="submit" class="h-12 sm:w-36" :loading="assumindo !== null && assumindo === codigo">Assumir</Button>
-      </form>
-      <div :id="`${prefixo}-leitura-mensagem`" aria-live="polite">
-        <Alert v-if="erroLeitura" variant="danger" class="mt-3">{{ erroLeitura }}</Alert>
-      </div>
-    </Card>
+    <LeituraChegada
+      ref="componenteLeitura"
+      v-model="codigo"
+      v-model:erro="erroLeitura"
+      :prefixo="prefixo"
+      rotulo="Ler etiqueta ou número interno"
+      :placeholder="placeholder"
+      :carregando="assumindo !== null && assumindo === codigo"
+      @assumir="assumir"
+    />
 
     <Card>
       <div class="flex flex-wrap items-end gap-3">
@@ -145,12 +131,12 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import { useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
-import Alert from '../../Alert.vue';
 import Badge from '../../Badge.vue';
 import Button from '../../Button.vue';
 import Card from '../../Card.vue';
 import DataTable from '../../DataTable.vue';
 import SelectBusca from '../../SelectBusca.vue';
+import LeituraChegada from './LeituraChegada.vue';
 import { formatarDataHora, tempoDecorrido } from '../../../helpers/formato';
 import { rotaDoCaso } from '../../../helpers/rotas';
 import { mensagemDeErro } from '../../../services/ap';
@@ -180,7 +166,7 @@ const emit = defineEmits<{ (e: 'update:situacao', valor: SituacaoFilaMacroscopia
 const toast = useToast();
 const router = useRouter();
 
-const campo = ref<HTMLInputElement | null>(null);
+const componenteLeitura = ref<InstanceType<typeof LeituraChegada> | null>(null);
 const codigo = ref('');
 const erroLeitura = ref<string | null>(null);
 /** Código ou número interno em processamento (desabilita o botão correspondente). */
@@ -239,7 +225,7 @@ async function assumir(valor: string): Promise<void> {
   const leitura = valor.trim();
   if (!leitura) {
     erroLeitura.value = 'Leia a etiqueta ou digite o número interno do caso.';
-    campo.value?.focus();
+    componenteLeitura.value?.focar();
     return;
   }
   assumindo.value = valor;
@@ -257,13 +243,13 @@ async function assumir(valor: string): Promise<void> {
     erroLeitura.value = mensagemDeErro(erro);
   } finally {
     assumindo.value = null;
-    campo.value?.focus();
+    componenteLeitura.value?.focar();
   }
 }
 
 watch(() => props.situacao, atualizar);
 onMounted(() => {
   atualizar();
-  campo.value?.focus();
+  componenteLeitura.value?.focar();
 });
 </script>

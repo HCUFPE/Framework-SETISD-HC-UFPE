@@ -298,3 +298,48 @@ def test_permissao_do_painel_so_para_coordenacao():
     for perfil in Perfil:
         tem = Permissao.PAINEL_CONSULTAR.value in resolver_permissoes([perfil.value])
         assert tem == (perfil is Perfil.COORDENACAO_ADMINISTRADOR), perfil
+
+
+def test_ihq_paralela_conta_na_microscopia_e_na_ihq_com_entrada_propria():
+    """PAI-0002: o caso ativo em Microscopia e em IHQ (IHQ-D01) aparece nas duas linhas e uma vez nos totais."""
+    agora = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
+    casos = [{"numeroInterno": "HP-1", "tipoExame": "HP", "status": "EM_MICROSCOPIA", "urgente": True}]
+    ocorrencias = [
+        ocorrencia("HP-1", "PROCESSAMENTO", 1, "CONCLUIDA", "2026-12-01T15:00:00Z"),  # 9 dias atrás
+        ocorrencia("HP-1", "MICROSCOPIA", 2, "PENDENTE"),
+        {
+            "casoNumero": "HP-1", "etapa": "IHQ", "sequencia": 3, "status": "EM_ANDAMENTO",
+            "iniciadaEm": "2026-12-09T15:00:00Z", "concluidaEm": None,  # há 24 h
+            "criadoEm": "2026-12-09T14:00:00Z", "codigoInternoIhq": "IH-0001/26",
+        },
+    ]
+    resumo = asyncio.run(PainelController(ProviderFalso(casos, ocorrencias)).resumo(agora))
+    linhas = {linha["etapa"]: linha for linha in resumo["etapas"]}
+    assert linhas["MICROSCOPIA"]["ativos"] == 1 and linhas["IHQ"]["ativos"] == 1
+    assert linhas["MICROSCOPIA"]["urgentes"] == 1 and linhas["IHQ"]["urgentes"] == 1
+    # Microscopia entra pelo fim do Processamento; a IHQ, pelo próprio início.
+    assert linhas["MICROSCOPIA"]["tempoMaximoMinutos"] == 9 * 24 * 60
+    assert linhas["IHQ"]["tempoMaximoMinutos"] == 24 * 60
+    assert linhas["MICROSCOPIA"]["acimaDoPrazo"] == 1 and linhas["IHQ"]["acimaDoPrazo"] == 0
+    assert resumo["totais"]["ativos"] == 1
+    assert resumo["totais"]["urgentes"] == 1
+    assert resumo["totais"]["acimaDoPrazo"] == 1
+
+
+def test_ihq_concluida_nao_serve_de_entrada_para_etapa_linear():
+    """A Aprovação entra pela conclusão da Microscopia, mesmo que a IHQ paralela tenha terminado depois."""
+    agora = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
+    casos = [{"numeroInterno": "HP-2", "tipoExame": "HP", "status": "AGUARDANDO_APROVACAO", "urgente": False}]
+    ocorrencias = [
+        ocorrencia("HP-2", "MICROSCOPIA", 1, "CONCLUIDA", "2026-12-10T05:00:00Z"),  # há 10 h
+        {
+            "casoNumero": "HP-2", "etapa": "IHQ", "sequencia": 2, "status": "CONCLUIDA",
+            "iniciadaEm": "2026-12-08T15:00:00Z", "concluidaEm": "2026-12-10T13:00:00Z",
+            "criadoEm": "2026-12-08T15:00:00Z", "codigoInternoIhq": "IH-0002/26",
+        },
+        ocorrencia("HP-2", "APROVACAO", 3, "PENDENTE"),
+    ]
+    resumo = asyncio.run(PainelController(ProviderFalso(casos, ocorrencias)).resumo(agora))
+    linhas = {linha["etapa"]: linha for linha in resumo["etapas"]}
+    assert linhas["APROVACAO"]["tempoMaximoMinutos"] == 10 * 60
+    assert "IHQ" not in linhas

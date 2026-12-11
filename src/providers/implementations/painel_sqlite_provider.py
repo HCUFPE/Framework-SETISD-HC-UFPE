@@ -47,14 +47,16 @@ class PainelSqliteProvider(PainelProviderInterface):
                 ApCasoEtapa.iniciada_em,
                 ApCasoEtapa.concluida_em,
                 ApCasoEtapa.criado_em,
+                ApCasoEtapa.codigo_interno_ihq,
             ).order_by(ApCasoEtapa.caso_numero, ApCasoEtapa.sequencia)
         )
         return [
             {
                 "casoNumero": caso, "etapa": etapa, "sequencia": sequencia, "status": status,
                 "iniciadaEm": iniciada, "concluidaEm": concluida, "criadoEm": criado,
+                "codigoInternoIhq": codigo_ihq,
             }
-            for caso, etapa, sequencia, status, iniciada, concluida, criado in resultado.all()
+            for caso, etapa, sequencia, status, iniciada, concluida, criado, codigo_ihq in resultado.all()
         ]
 
     async def contar_solicitacoes_aguardando(self) -> int:

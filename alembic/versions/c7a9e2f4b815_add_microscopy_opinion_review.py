@@ -1,7 +1,7 @@
 """Revisão do parecer preliminar: revisor, data da revisão e motivo da devolução.
 
 Revision ID: c7a9e2f4b815
-Revises: b3f1d7e9a240
+Revises: c7d9e2f4a810
 """
 from typing import Sequence, Union
 
@@ -10,7 +10,7 @@ from alembic import op
 
 
 revision: str = "c7a9e2f4b815"
-down_revision: Union[str, Sequence[str], None] = "b3f1d7e9a240"
+down_revision: Union[str, Sequence[str], None] = "c7d9e2f4a810"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

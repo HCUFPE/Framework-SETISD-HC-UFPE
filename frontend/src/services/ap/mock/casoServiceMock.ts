@@ -305,8 +305,24 @@ export const casoServiceMock: CasoService = {
       throw new ServiceError(409, `O exame IHQ ${codigo} não pode ser cancelado no status atual.`);
     }
     const statusAnterior = ihq.status;
+    const agora = agoraIso();
     ihq.status = 'CANCELADA';
-    ihq.cancelamento = { motivo: motivoLimpo, canceladoPor: usuario, canceladoEm: agoraIso() };
+    ihq.cancelamento = { motivo: motivoLimpo, canceladoPor: usuario, canceladoEm: agora };
+    // Espelha o backend: rodadas abertas viram CANCELADA e a ocorrência IHQ é dispensada.
+    for (const rodada of ihq.rodadas ?? []) {
+      if (['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO'].includes(rodada.status)) {
+        rodada.status = 'CANCELADA';
+        rodada.atualizadoEm = agora;
+      }
+    }
+    for (const etapa of caso.etapas ?? []) {
+      if (etapa.etapa === 'IHQ' && etapa.codigoInternoIhq === codigo && ['PENDENTE', 'EM_ANDAMENTO'].includes(etapa.status)) {
+        etapa.status = 'DISPENSADA';
+        etapa.concluidaEm = agora;
+        etapa.responsavelFim = usuario;
+        etapa.observacao = `EXAME_CANCELADO: ${motivoLimpo}`;
+      }
+    }
     registrarHistorico(caso, usuario, 'Chefia/Administração', 'IHQ_CANCELADA', `IHQ ${codigo} cancelada`, motivoLimpo);
     registrarAuditoria(
       usuario,

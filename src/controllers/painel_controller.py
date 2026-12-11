@@ -2,9 +2,13 @@
 
 Somente leitura. As contagens partem das ocorrências em `ap_casos_etapa`:
 - um caso está **ativo** numa etapa quando tem ocorrência PENDENTE ou EM_ANDAMENTO nela
-  (a mais recente) e não está devolvido, cancelado nem arquivado;
-- a **entrada na etapa** é a conclusão da ocorrência anterior do caso (quando foi
-  encaminhado); sem ela, o início registrado da ocorrência; sem este, a criação da linha;
+  e não está devolvido, cancelado nem arquivado. Com a IHQ em paralelo ao HP (IHQ-D01),
+  o mesmo caso pode estar ativo em duas etapas (ex.: Microscopia e IHQ): cada etapa o conta
+  uma vez, e os totais contam casos distintos;
+- a **entrada na etapa** é a conclusão da ocorrência linear anterior do caso (quando foi
+  encaminhado); sem ela, o início registrado da ocorrência; sem este, a criação da linha.
+  A ocorrência paralela de IHQ (`codigoInternoIhq` preenchido) entra pelo próprio início ou
+  criação e não serve de referência para as etapas lineares;
 - um caso **concluído** tem a Aprovação concluída na janela e status `LAUDO_CONCLUIDO`,
   `EM_ARQUIVAMENTO` ou `ARQUIVADO` (o Arquivo vem depois e não tira o caso da contagem);
 - a linha da **Recepção** conta solicitações aguardando recebimento (só um COUNT em
@@ -53,22 +57,31 @@ def _data(valor: str | None) -> datetime | None:
     return data.replace(tzinfo=timezone.utc) if data.tzinfo is None else data.astimezone(timezone.utc)
 
 
+def _paralela(ocorrencia: dict[str, Any]) -> bool:
+    """Ocorrência de IHQ vinculada a um exame, que corre em paralelo ao fluxo linear do caso."""
+    return bool(ocorrencia.get("codigoInternoIhq"))
+
+
 def _entrada_na_etapa(ocorrencias: list[dict[str, Any]], indice: int) -> datetime | None:
     """Momento em que o caso entrou na etapa da ocorrência `indice` (lista ordenada por sequência)."""
-    for anterior in reversed(ocorrencias[:indice]):
-        concluida = _data(anterior.get("concluidaEm"))
-        if concluida:
-            return concluida
     atual = ocorrencias[indice]
+    if not _paralela(atual):
+        for anterior in reversed(ocorrencias[:indice]):
+            if _paralela(anterior):
+                continue
+            concluida = _data(anterior.get("concluidaEm"))
+            if concluida:
+                return concluida
     return _data(atual.get("iniciadaEm")) or _data(atual.get("criadoEm"))
 
 
-def _ocorrencia_ativa(ocorrencias: list[dict[str, Any]]) -> int | None:
-    """Índice da ocorrência ativa mais recente do caso, ou None."""
-    for indice in range(len(ocorrencias) - 1, -1, -1):
-        if ocorrencias[indice]["status"] in STATUS_ATIVOS:
-            return indice
-    return None
+def _ocorrencias_ativas(ocorrencias: list[dict[str, Any]]) -> list[int]:
+    """Índices da ocorrência ativa mais recente de cada etapa do caso (IHQ paralela incluída)."""
+    por_etapa: dict[str, int] = {}
+    for indice, ocorrencia in enumerate(ocorrencias):
+        if ocorrencia["status"] in STATUS_ATIVOS:
+            por_etapa[ocorrencia["etapa"]] = indice
+    return sorted(por_etapa.values())
 
 
 def _data_conclusao(ocorrencias: list[dict[str, Any]]) -> datetime | None:
@@ -147,28 +160,33 @@ class PainelController:
             if status in STATUS_FORA_DO_ANDAMENTO:
                 continue
 
-            indice = _ocorrencia_ativa(ocorrencias)
-            if indice is None:
+            indices = _ocorrencias_ativas(ocorrencias)
+            if not indices:
                 continue
-            etapa = ocorrencias[indice]["etapa"]
+            # Totais por caso distinto, mesmo quando o caso está ativo em duas etapas.
             totais["ativos"] += 1
             if caso["urgente"]:
                 totais["urgentes"] += 1
-            if etapa == ETAPA_SOLICITACOES:
-                # A linha da Recepção conta solicitações; o caso entra só nos totais (não ocorre hoje).
-                continue
-            linha = linhas.setdefault(etapa, _linha_vazia(etapa))
-            linha["ativos"] += 1
-            if caso["urgente"]:
-                linha["urgentes"] += 1
-            entrada = _entrada_na_etapa(ocorrencias, indice)
-            if entrada is None:
-                continue
-            minutos = max(0.0, (agora - entrada).total_seconds() / 60)
-            tempos[etapa].append(minutos)
-            prazo = PRAZO_ETAPA_HORAS.get(etapa)
-            if prazo is not None and minutos > prazo * 60:
-                linha["acimaDoPrazo"] += 1
+            acima_do_prazo = False
+            for indice in indices:
+                etapa = ocorrencias[indice]["etapa"]
+                if etapa == ETAPA_SOLICITACOES:
+                    # A linha da Recepção conta solicitações; o caso entra só nos totais (não ocorre hoje).
+                    continue
+                linha = linhas.setdefault(etapa, _linha_vazia(etapa))
+                linha["ativos"] += 1
+                if caso["urgente"]:
+                    linha["urgentes"] += 1
+                entrada = _entrada_na_etapa(ocorrencias, indice)
+                if entrada is None:
+                    continue
+                minutos = max(0.0, (agora - entrada).total_seconds() / 60)
+                tempos[etapa].append(minutos)
+                prazo = PRAZO_ETAPA_HORAS.get(etapa)
+                if prazo is not None and minutos > prazo * 60:
+                    linha["acimaDoPrazo"] += 1
+                    acima_do_prazo = True
+            if acima_do_prazo:
                 totais["acimaDoPrazo"] += 1
 
         for etapa, valores in tempos.items():

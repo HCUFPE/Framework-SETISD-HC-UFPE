@@ -16,7 +16,9 @@ class CasoEtapaProviderInterface(ABC):
         """Lista as ocorrências do caso em ordem de sequência, no formato `CasoEtapa` do Vue."""
 
     @abstractmethod
-    async def buscar_ocorrencia_ativa(self, caso_numero: str, etapa: str) -> dict[str, Any] | None:
+    async def buscar_ocorrencia_ativa(
+        self, caso_numero: str, etapa: str, codigo_interno_ihq: str | None = None
+    ) -> dict[str, Any] | None:
         """Retorna a ocorrência mais recente da etapa ainda não concluída nem dispensada."""
 
     @abstractmethod
@@ -32,7 +34,13 @@ class CasoEtapaProviderInterface(ABC):
         """Muda EM_ANDAMENTO para CONCLUIDA de forma condicional; retorna None se já mudou."""
 
     @abstractmethod
-    async def abrir_ocorrencia(self, caso_numero: str, etapa: str, observacao: str | None = None) -> dict[str, Any]:
+    async def abrir_ocorrencia(
+        self,
+        caso_numero: str,
+        etapa: str,
+        observacao: str | None = None,
+        codigo_interno_ihq: str | None = None,
+    ) -> dict[str, Any]:
         """Cria a ocorrência PENDENTE seguinte (próxima sequência) para a etapa informada."""
 
     @abstractmethod
