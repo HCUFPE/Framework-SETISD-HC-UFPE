@@ -17,7 +17,6 @@ import MacroscopiaDetalhe from '../views/MacroscopiaDetalhe.vue';
 import ProcessamentoDetalhe from '../views/ProcessamentoDetalhe.vue';
 import RedeTerceirizada from '../views/RedeTerceirizada.vue';
 import RegistrarEnvio from '../views/RegistrarEnvio.vue';
-import Processamento from '../views/Processamento.vue';
 import FilaCitopatologia from '../views/FilaCitopatologia.vue';
 import FilaArquivo from '../views/FilaArquivo.vue';
 import ArquivoDetalhe from '../views/ArquivoDetalhe.vue';
@@ -173,12 +172,6 @@ const rotasImplementadas: RouteRecordRaw[] = [
     name: 'LaudoIhqDetalhe',
     component: LaudoIhqDetalhe,
     meta: { requiresAuth: true, titulo: 'Laudo de IHQ' },
-  },
-  {
-    path: '/processamento',
-    name: 'Processamento',
-    component: Processamento,
-    meta: { requiresAuth: true, titulo: 'Processamento' },
   },
   {
     path: '/rede-terceirizada',

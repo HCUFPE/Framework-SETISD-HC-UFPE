@@ -144,8 +144,9 @@ const handleBipar = async (codigo: string) => {
 
 const handleAbrirCaso = (id: string) => {
   const caso = fila.value.find((i) => String(i.id) === String(id));
+  // Citologia (CV) abre a tela "Processamento – citologia".
   if (caso?.numeroInterno?.startsWith('CV-')) {
-    router.push('/processamento');
+    router.push(`/citopatologia/${id}`);
   } else {
     router.push(`/processamento/${id}`);
   }

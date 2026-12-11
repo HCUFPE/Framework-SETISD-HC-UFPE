@@ -52,7 +52,6 @@ export const MENU: EntradaDoMenu[] = [
       { rotulo: 'Processamento', rota: '/filas/processamento', titulo: 'Fila – Processamento', icone: BeakerIcon },
       { rotulo: 'IHQ', rota: '/filas/ihq', titulo: 'Fila – Imuno-histoquímica', icone: Squares2X2Icon },
       { rotulo: 'Microscopia', rota: '/filas/microscopia', titulo: 'Fila – Microscopia', icone: ViewfinderCircleIcon },
-      { rotulo: 'Citopatologia', rota: '/filas/citopatologia', titulo: 'Fila – Citopatologia', icone: BeakerIcon },
       { rotulo: 'Arquivo', rota: '/filas/arquivo', titulo: 'Fila – Arquivo', icone: ArchiveBoxIcon },
     ],
   },
