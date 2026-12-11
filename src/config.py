@@ -41,6 +41,10 @@ class Settings:
     JWT_EXP_HOURS: int = int(os.getenv("JWT_EXP_HOURS", "24"))
     REFRESH_TOKEN_EXP_DAYS: int = int(os.getenv("REFRESH_TOKEN_EXP_DAYS", "30"))
 
+    # 5. Prazos dos indicadores (RF019). Provisórios até a chefia do SAP definir o SLA por fase.
+    PRAZO_LAUDO_DIAS: int = int(os.getenv("PRAZO_LAUDO_DIAS", "20"))  # Limite interno de 20 dias.
+    PRAZO_CONGELACAO_HORAS: int = int(os.getenv("PRAZO_CONGELACAO_HORAS", "24"))
+
     @classmethod
     def validate_config(cls):
         """Valida a integridade das configurações e dispara avisos de segurança."""

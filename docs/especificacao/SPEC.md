@@ -64,6 +64,18 @@ Em caso de conflito, prevalece o [`AGENTS.md`](../../AGENTS.md).
 - [ ] [TASK-016] Encaminhamento entre setores e filas (RF013, RF014).
 - [ ] [TASK-017] Responsável e edição concorrente (RF028).
 
+### Fase 4: Congelação
+- [x] [TASK-018] Fila própria da Congelação, separada da Microscopia; CO recebido entra nela urgente; a Recepção aciona a equipe de plantão (RF020, RF024).
+- [x] [TASK-019] Tela do CO no formato da aba "Congela": dados do AGHU só para leitura; residente, patologista e lâminas; laudo em texto livre com "Copiar laudo"; marcação "laudo registrado no AGHU"; "Concluir congelação" (UC014).
+
+### Fase 5: Fluxo analítico (filas Macroscopia, Processamento, IHQ, Microscopia e Arquivo)
+Não há fila nem setor de Citopatologia. Caminhos por tipo em `04-modelo-dados.md` ("Caminho por tipo").
+- [ ] [TASK-020] Macroscopia: cassetes (quantidade definida aqui) e coloração especial do exame, de lista fechada (RF025).
+- [ ] [TASK-021] Processamento HP/HD: recebi, técnico, lâminas por bloco (1 HE + especiais, "+ Lâmina"), totais calculados e "Encaminhar à Microscopia" com a data de saída (RF026, UC015).
+- [ ] [TASK-022] Processamento – citologia: campos das abas CG e CCV (RF026, UC016).
+- [x] [TASK-023] IHQ – rotina técnica: blocos, anticorpos, responsável, lâminas e situação (RF013, UC017).
+- [x] [TASK-024] Microscopia: laudo (inclusive do IHQ, UC018, e do CCV com citopatologista e data de digitação) e complementos com quantidade de lâminas novas e data de conclusão (RF013, RF014, RF023).
+
 ## 5. Critérios de Verificação Global
 - [ ] 100% de cobertura em rotas de autenticação.
 - [ ] Zero vulnerabilidades críticas no lint de segurança.
@@ -85,7 +97,13 @@ Em caso de conflito, prevalece o [`AGENTS.md`](../../AGENTS.md).
 - **Referência da IHQ ao HP:** hoje é opcional. Definir se será obrigatória (RF022).
 - **Lacunas em `numero_amostra`:** confirmar se vêm do filtro de laboratórios da view.
 - **Go-live:** de qual número cada sequência parte, para continuar a planilha.
-- **Se o HP vindo da congelação herda o número da CO.** Hoje, cada bancada tem o seu número.
+- **Vínculo HP × CO:** a sobra da congelação é recebida como um HP comum, com número próprio (HP-0000/AA), sem vínculo com o CO. Deve existir vínculo entre o HP da sobra e o CO? (P14)
+- **CCV:** quem cora é a mesma pessoa que faz a triagem? A planilha tem uma única coluna "Citotécnico" (P15).
+- **Congelação:** a coloração e a montagem são feitas pelo residente na bancada (visita de 16/09) ou no Processamento (fluxo TO-BE)? (P16)
+- **Laudo da IHQ:** feito pelo patologista que acompanha o HP ou por um patologista dedicado à IHQ? (P17)
+- **Listas fechadas:** colorações especiais e anticorpos, a serem enviadas pelo HC (P18).
+- **Sexo na view:** a aba "Congela" mostra o sexo, que a `vw_solicitacao` ainda não traz. A coluna `sexo` foi acrescentada como opcional; sem ela, a tela mostra "—".
+- **Residente e patologista da congelação:** sem o RBAC local, são logins digitados; com a tabela `usuarios`, viram listas.
 - **Amostra que chega depois de o exame ter nº interno:** hoje recebe 409, e a inclusão tardia não existe.
 - **Trava de dados incompletos (ponto de decisão nº 2 de `00-validacao-negocio.md`):** adotada a trava para status e prontuário e o preenchimento para o material vazio, sem alerta gravado no AGHU.
 
@@ -100,8 +118,8 @@ Em caso de conflito, prevalece o [`AGENTS.md`](../../AGENTS.md).
   - `audit_logs` não tem migração; a tabela nasce do `create_all` no startup.
   - A versão em `src/version.py` não foi alterada por esta feature.
 - **Leitura direta do AGHU:** `SolicitacaoPostgresProvider`, inclusive a lista paginada, foi testado com uma sessão simulada, não com o banco real. `STRATEGY` continua em `csv`.
-- **Lista sem filtro na tela:** mostra todas as solicitações, com a situação e o nº interno. A API mantém o parâmetro `somente_recebiveis`, que a tela não usa. Filtrar por situação exigiria cruzar o AGHU com o banco local.
+- **Lista só com as recebíveis:** a tela usa `somente_recebiveis=true`. Entram só as solicitações com pelo menos uma amostra em status que permite o recebimento e de exame ainda não recebido no sistema; o cruzamento com o banco local é feito antes da paginação, para o total ficar certo. As situações na lista são Aguardando recebimento, Recebida em parte e Devolvida à origem. As já recebidas e as só com `EX`, `LI` ou `CA` saem da lista e são encontradas pela Consulta. Para o cruzamento, o banco local envia ao AGHU todos os pares solicitação/laboratório já recebidos; com o volume de anos de uso, pode ser preciso limitar esse envio por data.
 - **Divergências com `02-requisitos.md`, que não foi alterado:** RF004 e CARE-RF004 falam em checklist por amostra, e o sistema usa um único checklist por recebimento, a pedido da equipe. RF005 lista 5 motivos, e o sistema usa os 14 da planilha. A urgência e o nº de peças do RF007 foram antecipados para o recebimento.
 - **Dados reais:** `data/vw_solicitacao_atualizado.csv` tem dados de pacientes e fica fora do Git. Os testes usam `data/solicitacoes_aghu_exemplo.csv`, com dados inventados.
-- **Documentos com escrita no AGHU fora da Recepção:** UC014 e UC025 ainda descrevem integração de escrita, contrariando RN-01 e RF012. `01-visao.md` e `00-validacao-negocio.md` citam alerta automático no AGHU.
+- **Documentos com escrita no AGHU fora da Recepção:** versões antigas dos casos de uso (o UC025 e o antigo UC014, hoje "Realizar Congelação", sem escrita) ainda descrevem integração de escrita, contrariando RN-01 e RF012. `01-visao.md` e `00-validacao-negocio.md` citam alerta automático no AGHU.
 - **Divergência em `06-arquitetura.md`:** o guardrail pede `.spec.ts` para controllers; prevalece o `AGENTS.md` (Pytest).

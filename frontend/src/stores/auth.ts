@@ -12,6 +12,10 @@ interface User {
   title?: string[];
   department?: string[];
   employeeNumber?: string[];
+  /** Perfis resolvidos no backend (grupos do AD + perfil local da Administração). */
+  perfis?: string[];
+  /** Perfil atribuído na Administração do PATLOG, quando cadastrado. */
+  perfil_local?: string | null;
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -22,7 +26,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAdmin = computed(() => {
     const ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"; 
-    return user.value?.groups?.includes(ADMIN_GROUP) || false;
+    if (user.value?.groups?.includes(ADMIN_GROUP)) return true;
+    // Mesma regra da API da Administração: perfil Admin (inclui ADMIN_SETOR local) ou Técnico Administrativo.
+    return user.value?.perfis?.some((perfil) => perfil === 'Admin' || perfil === 'Tecnico Administrativo') || false;
   });
 
   // Regra para validar se o utilizador tem permissão de Recepção e Triagem

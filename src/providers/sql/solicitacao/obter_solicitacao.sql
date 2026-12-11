@@ -4,6 +4,7 @@
 -- TODO: confirmar os tipos. O CSV exportado traz codigo_solicitacao como inteiro e as datas
 --       em DD/MM/AAAA; o provider aceita tipo date ou esse formato de texto.
 -- TODO: confirmar se a view já vem filtrada para os 5 laboratórios, como o CSV exportado.
+-- TODO: acrescentar na view a coluna sexo (aip_pacientes.sexo), mostrada na Congelação (RF024).
 SELECT
     codigo_solicitacao,
     numero_amostra,
@@ -12,6 +13,7 @@ SELECT
     data_solicitacao,
     nome_paciente,
     data_nascimento,
+    sexo,
     prontuario,
     especialidade,
     convenio,

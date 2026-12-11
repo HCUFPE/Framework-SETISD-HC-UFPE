@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field, StrictBool, StrictInt
@@ -9,7 +9,10 @@ from ..auth.auth import auth_handler
 from ..controllers import recebimento_controller
 from ..dependencies import get_recebimento_provider, get_solicitacao_provider
 from ..providers.interfaces.recebimento_provider_interface import RecebimentoProviderInterface
-from ..providers.interfaces.solicitacao_provider_interface import (COLUNAS_ORDENAVEIS,SolicitacaoProviderInterface,)
+from ..providers.interfaces.solicitacao_provider_interface import (
+    COLUNAS_ORDENAVEIS,
+    SolicitacaoProviderInterface,
+)
 from ..resources.database import get_app_db_session
 from ..auth.auth import require_permission
 # troca dependencies=[Depends(auth_handler.decode_token)]
@@ -27,42 +30,68 @@ router = APIRouter(
 )
 
 CodigoSolicitacao = Annotated[str, Path(min_length=1, max_length=60, pattern=r"^[\w\-. ]+$")]
+TipoExame = Literal["HP", "CO", "IHQ", "CG", "CCV"]
 
 
-class AmostraRecebimento(BaseModel):
-    """Marcação de uma amostra enviada pela tela."""
+class Checklist(BaseModel):
+    """Checklist único do exame (RF004)."""
 
-    numero_amostra: StrictInt = Field(ge=1)
-    receber: StrictBool
-    descricao_informada: Optional[str] = Field(default=None, max_length=200)
-
-
-class DadosHp(BaseModel):
-    """Dados que a recepção acrescenta ao receber um HP, com valores controlados (RNF009)."""
-
-    quantidade_pecas: StrictInt = Field(ge=1)
-    urgente: StrictBool
-    procedimento_id: StrictInt
-
-
-class RecebimentoEntrada(BaseModel):
-    """Corpo do recebimento de uma solicitação, com um único checklist para o recebimento."""
-
-    amostras: List[AmostraRecebimento] = Field(min_length=1)
     sigla_confere: StrictBool = False
     descricao_confere: StrictBool = False
     recipientes_confere: StrictBool = False
-    dados_hp: Optional[DadosHp] = None
+
+
+class DescricaoInformada(BaseModel):
+    """Material do frasco informado quando o AGHU vem sem descrição (sigla CITO)."""
+
+    numero_amostra: StrictInt = Field(ge=1)
+    descricao: str = Field(max_length=200)
+
+
+class ExameAReceber(BaseModel):
+    """Um exame (tipo) da solicitação a receber inteiro, com todas as suas amostras."""
+
+    tipo: TipoExame
+    checklist: Optional[Checklist] = None
+    urgente: StrictBool = False
+    quantidade_pecas: Optional[StrictInt] = Field(default=None, ge=1)
+    procedimento_id: Optional[StrictInt] = None
     referencia_hp: Optional[str] = Field(default=None, max_length=30)
+    descricoes: List[DescricaoInformada] = Field(default_factory=list)
+    # Só para a origem Paciente Externo (RF006, RF022); o controller recusa nas demais.
+    caminho_externo: Optional[Literal["FRASCO", "REVISAO", "IHQ_EXTERNA"]] = None
+    etapas_realizadas_fora: List[Literal["MACROSCOPIA", "PROCESSAMENTO"]] = Field(default_factory=list)
+    referencia_externa: Optional[str] = Field(default=None, max_length=200)
+    numero_cmce: Optional[str] = Field(default=None, max_length=30)
+
+
+class RecebimentoEntrada(BaseModel):
+    """Corpo do recebimento: os exames escolhidos da solicitação."""
+
+    exames: List[ExameAReceber] = Field(min_length=1)
 
 
 class NaoConformidadeEntrada(BaseModel):
-    """Corpo do registro de não conformidade."""
+    """Corpo da não conformidade de uma solicitação do AGHU."""
 
-    motivo_id: int
-    observacao: str = Field(min_length=1, max_length=2000)
+    motivo_id: StrictInt
+    detalhamento: Optional[str] = Field(default=None, max_length=2000)
     numero_cmce: Optional[str] = Field(default=None, max_length=30)
     medico_solicitante: Optional[str] = Field(default=None, max_length=200)
+
+
+class NaoConformidadeSemSolicitacaoEntrada(NaoConformidadeEntrada):
+    """Corpo da ocorrência de material sem solicitação ou sem etiqueta do AGHU."""
+
+    identificacao_material: str = Field(min_length=1, max_length=1000)
+    tipo_exame: Optional[TipoExame] = None
+
+
+class ImpressaoEntrada(BaseModel):
+    """Impressão de etiquetas (todas ou a de uma amostra) ou da ficha de trabalho."""
+
+    tipo: Literal["ETIQUETA", "FICHA"]
+    numero_amostra: Optional[StrictInt] = Field(default=None, ge=1)
 
 
 def _usuario_do_token(payload: Dict[str, Any]) -> str:
@@ -115,8 +144,8 @@ async def listar_solicitacoes(
     recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
 ) -> Dict[str, Any]:
     """
-    Lista as solicitações do AGHU com paginação: urgências primeiro e, depois, das mais recentes
-    para as mais antigas. Os filtros por coluna se combinam e `ordenar_por` troca a ordem padrão.
+    Lista as solicitações do AGHU com paginação: Congelação ainda não recebida primeiro e,
+    depois, da mais antiga para a mais recente (UC001). `ordenar_por` troca a ordem padrão.
     """
     return await recebimento_controller.listar_solicitacoes(
         pagina,
@@ -137,6 +166,22 @@ async def listar_solicitacoes(
         direcao=direcao,
     )
 
+
+@router.get("/busca", response_model=dict)
+async def buscar_por_codigo(
+    codigo: str = Query(min_length=1, max_length=60, pattern=r"^[\w\-./ ]+$"),
+    solicitacao_provider: SolicitacaoProviderInterface = Depends(get_solicitacao_provider(STRATEGY)),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+) -> Dict[str, Any]:
+    """
+    Abre a conferência pelo código lido ou digitado: etiqueta do AGHU (código da solicitação,
+    com ou sem a amostra) ou etiqueta interna (nº interno, ex.: HP-0001/26-2).
+    """
+    return await recebimento_controller.obter_solicitacao(
+        codigo, solicitacao_provider, recebimento_provider
+    )
+
+
 @router.get("/solicitacoes/{codigo}", response_model=dict)
 async def obter_solicitacao(
     codigo: CodigoSolicitacao,
@@ -154,7 +199,7 @@ async def obter_solicitacao(
     response_model=dict,
     status_code=status.HTTP_201_CREATED,
 )
-async def receber_amostras(
+async def receber_exames(
     codigo: CodigoSolicitacao,
     entrada: RecebimentoEntrada,
     request: Request,
@@ -163,17 +208,10 @@ async def receber_amostras(
     recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
     db: AsyncSession = Depends(get_app_db_session),
 ) -> Dict[str, Any]:
-    """Conclui o recebimento das amostras marcadas e gera o nº interno de cada exame."""
-    return await recebimento_controller.receber_amostras(
+    """Recebe os exames escolhidos, cada um inteiro, e gera o nº interno de cada um."""
+    return await recebimento_controller.receber_exames(
         codigo=codigo,
-        marcacoes=[amostra.model_dump() for amostra in entrada.amostras],
-        checklist={
-            "sigla_confere": entrada.sigla_confere,
-            "descricao_confere": entrada.descricao_confere,
-            "recipientes_confere": entrada.recipientes_confere,
-        },
-        dados_hp=entrada.dados_hp.model_dump() if entrada.dados_hp else None,
-        referencia_hp=entrada.referencia_hp,
+        pedidos=[exame.model_dump() for exame in entrada.exames],
         usuario=_usuario_do_token(token),
         ip_origem=_ip_de_origem(request),
         solicitacao_provider=solicitacao_provider,
@@ -196,11 +234,11 @@ async def registrar_nao_conformidade(
     recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
     db: AsyncSession = Depends(get_app_db_session),
 ) -> Dict[str, Any]:
-    """Registra a não conformidade e marca a solicitação como devolvida à origem."""
+    """Registra a não conformidade e devolve à origem os exames ainda não recebidos."""
     return await recebimento_controller.registrar_nao_conformidade(
         codigo=codigo,
         motivo_id=entrada.motivo_id,
-        observacao=entrada.observacao,
+        detalhamento=entrada.detalhamento,
         numero_cmce=entrada.numero_cmce,
         medico_solicitante=entrada.medico_solicitante,
         usuario=_usuario_do_token(token),
@@ -208,4 +246,80 @@ async def registrar_nao_conformidade(
         solicitacao_provider=solicitacao_provider,
         recebimento_provider=recebimento_provider,
         db=db,
+    )
+
+
+@router.post("/nao-conformidades", response_model=dict, status_code=status.HTTP_201_CREATED)
+async def registrar_nao_conformidade_sem_solicitacao(
+    entrada: NaoConformidadeSemSolicitacaoEntrada,
+    request: Request,
+    token: Dict[str, Any] = Depends(auth_handler.decode_token),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+    db: AsyncSession = Depends(get_app_db_session),
+) -> Dict[str, Any]:
+    """Registra a ocorrência de material sem solicitação ou sem etiqueta do AGHU."""
+    return await recebimento_controller.registrar_nao_conformidade_sem_solicitacao(
+        identificacao_material=entrada.identificacao_material,
+        tipo_exame=entrada.tipo_exame,
+        motivo_id=entrada.motivo_id,
+        detalhamento=entrada.detalhamento,
+        numero_cmce=entrada.numero_cmce,
+        medico_solicitante=entrada.medico_solicitante,
+        usuario=_usuario_do_token(token),
+        ip_origem=_ip_de_origem(request),
+        recebimento_provider=recebimento_provider,
+        db=db,
+    )
+
+
+@router.get("/nao-conformidades/{nao_conformidade_id}", response_model=dict)
+async def obter_termo_nao_conformidade(
+    nao_conformidade_id: int = Path(ge=1),
+    solicitacao_provider: SolicitacaoProviderInterface = Depends(get_solicitacao_provider(STRATEGY)),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+) -> Dict[str, Any]:
+    """Retorna os dados do termo de não conformidade."""
+    return await recebimento_controller.obter_termo_nao_conformidade(
+        nao_conformidade_id, solicitacao_provider, recebimento_provider
+    )
+
+
+@router.post(
+    "/nao-conformidades/{nao_conformidade_id}/impressoes",
+    response_model=dict,
+    status_code=status.HTTP_201_CREATED,
+)
+async def registrar_impressao_do_termo(
+    nao_conformidade_id: int = Path(ge=1),
+    token: Dict[str, Any] = Depends(auth_handler.decode_token),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+) -> Dict[str, Any]:
+    """Registra a impressão do termo de não conformidade."""
+    return await recebimento_controller.registrar_impressao_do_termo(
+        nao_conformidade_id, _usuario_do_token(token), recebimento_provider
+    )
+
+
+@router.get("/exames/{exame_id}", response_model=dict)
+async def obter_exame_para_impressao(
+    exame_id: int = Path(ge=1),
+    solicitacao_provider: SolicitacaoProviderInterface = Depends(get_solicitacao_provider(STRATEGY)),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+) -> Dict[str, Any]:
+    """Retorna o exame recebido com os dados da etiqueta e da ficha de trabalho."""
+    return await recebimento_controller.obter_exame_para_impressao(
+        exame_id, solicitacao_provider, recebimento_provider
+    )
+
+
+@router.post("/exames/{exame_id}/impressoes", response_model=dict, status_code=status.HTTP_201_CREATED)
+async def registrar_impressao_do_exame(
+    entrada: ImpressaoEntrada,
+    exame_id: int = Path(ge=1),
+    token: Dict[str, Any] = Depends(auth_handler.decode_token),
+    recebimento_provider: RecebimentoProviderInterface = Depends(get_recebimento_provider),
+) -> Dict[str, Any]:
+    """Registra a impressão das etiquetas ou da ficha de trabalho (a ficha, uma única vez)."""
+    return await recebimento_controller.registrar_impressao_do_exame(
+        exame_id, entrada.tipo, entrada.numero_amostra, _usuario_do_token(token), recebimento_provider
     )

@@ -19,6 +19,10 @@ graph LR
     Medico_Patologista["Medico Patologista<br/>(solicita IHQ no AGHU)"]:::actor
     Recepcionista["Tecnico de Recepcao"]:::actor
     Tecnico_Bancada["Tecnico da Bancada<br/>(Macroscopia / Processamento)"]:::actor
+    Citotecnico["Citotecnico<br/>(CCV, no Processamento)"]:::actor
+    Tecnico_IHQ["Tecnico da IHQ"]:::actor
+    Residente["Residente de plantao"]:::actor
+    Patologista["Medico Patologista<br/>(laudos da congelacao e da IHQ)"]:::actor
     Sistema_AGHU("Sistema AGHU"):::system
 
     %% Fronteira do Sistema %%
@@ -38,6 +42,13 @@ graph LR
             UC012(["UC012 Consultar Andamento"]):::usecase
             UC013(["UC013 Consultar Rejeitadas"]):::usecase
         end
+        subgraph Analitico_UCs["Subsistema Fluxo Analitico"]
+            UC014(["UC014 Realizar Congelacao"]):::usecase
+            UC015(["UC015 Registrar Processamento (HP/HD)"]):::usecase
+            UC016(["UC016 Registrar Processamento de Citologia (CG/CCV)"]):::usecase
+            UC017(["UC017 Realizar Rotina da IHQ"]):::usecase
+            UC018(["UC018 Laudar IHQ"]):::usecase
+        end
     end
 
     %% Associacoes %%
@@ -56,6 +67,15 @@ graph LR
     Recepcionista --- UC012
     Recepcionista --- UC013
     Tecnico_Bancada --- UC011
+    Residente --- UC014
+    Patologista --- UC014
+    UC005 -. "CO: aciona plantao" .-> UC014
+    Tecnico_Bancada --- UC015
+    Tecnico_Bancada --- UC016
+    Citotecnico --- UC016
+    Tecnico_IHQ --- UC017
+    Patologista --- UC018
+    UC017 -. "laminas prontas" .-> UC018
     Medico_Patologista -. "Abre pedido de IHQ" .-> UC009
 
     %% Integracoes %%
@@ -90,7 +110,7 @@ graph LR
 ### UC002 - Identificar Solicitação
 - Ator: Técnico de Recepção / Sistema AGHU. (RF003)
 - Fluxo: Bipar a etiqueta (o leitor envia os 7 primeiros dígitos) ou digitar o nº da solicitação em um único campo -> Sistema exibe em uma tela os dados do paciente e da solicitação, o status do AGHU, a quantidade total de amostras e a descrição de cada uma pelo sufixo (001 reto, 002 ascendente…) -> Conferência (UC003).
-- Alternativos: Não encontrada -> nova busca. Exames de outros setores -> ocultados. Tipos de exame da AP diferentes -> UC006. Item com status EXECUTANDO, LIBERADO ou CANCELADO -> exibido, mas bloqueado para recebimento. Amostra sem descrição no AGHU (sigla `CITO`) -> a Recepção informa a descrição.
+- Alternativos: Não encontrada -> nova busca. Exames de outros setores -> ocultados. Tipos de exame da AP diferentes -> UC006. Item com status EXECUTANDO, LIBERADO ou CANCELADO -> exibido, mas bloqueado para recebimento. Amostra sem descrição no AGHU (sigla `CITO`) -> a linha mostra "Sem descrição no AGHU"; a Recepção não digita a descrição.
 - Regras: O tipo de exame (HP, CO, IHQ, CG ou CCV) vem do código do exame no AGHU, um código diferente para cada tipo. A descrição do material é **por amostra**, não por solicitação: cada sufixo (001, 002…) mostra a sua topografia. Quantidade de frascos e procedimento vêm do AGHU, sem digitação (o procedimento sai da sigla do exame). Paciente interno sem prontuário não é recebido.
 
 [CARE-UC002] Tela Única da Solicitação
@@ -123,19 +143,20 @@ graph LR
 - Evaluation: "Outros" sem texto bloqueia; nenhum nº interno consumido; ao receber a mesma solicitação corrigida, a rejeição continua no histórico; um exame estornado recebido de novo mantém o nº; um frasco sem etiqueta gera ocorrência sem solicitação.
 
 ### UC005 - Confirmar Recebimento
-- Ator: Técnico de Recepção. (RF004, RF005, RF021)
-- Fluxo: Confirmar -> Urgência: se o tipo de exame vindo do AGHU for Congelação, o sistema já traz o exame marcado como urgente; os demais vêm não urgentes e o técnico só marca quando necessário (ex.: paciente procurou o serviço, suspeita de câncer) -> Observações opcionais -> Sistema gera o nº interno e registra data, hora e usuário -> Recebimento no AGHU, feito pelo técnico no próprio AGHU (ordem em aberto, P13) -> Etiquetas (UC007), ficha (UC008) e encaminhamento (UC011).
+- Ator: Técnico de Recepção. (RF004, RF005, RF006, RF020, RF021, RF022, RF024)
+- Fluxo: Confirmar -> Urgência: se o tipo de exame vindo do AGHU for Congelação, o sistema já traz o exame marcado como urgente; os demais vêm não urgentes e o técnico só marca quando necessário (ex.: paciente procurou o serviço, suspeita de câncer) -> Observações opcionais -> Sistema gera o nº interno e registra data, hora e usuário -> Recebimento no AGHU, feito pelo técnico no próprio AGHU (ordem em aberto, P13) -> Etiquetas (UC007), ficha (UC008) e encaminhamento (UC011) -> Se o exame for CO: a Recepção aciona a equipe de plantão (residente de plantão, patologista e técnico); o CO entra direto na fila da Congelação (UC014), sem passar por Macroscopia nem Processamento.
 - Regras: O técnico não decide se é Congelação: o tipo vem do código do exame na solicitação do AGHU (o mesmo campo que distingue HP, CO, IHQ, CG e CCV). Não conclui com campo obrigatório vazio. O nº do AGHU continua visível; o nº interno, no padrão do setor (ex.: HP-0001/26), vira o identificador principal. Urgência com destaque visual em todas as telas. O sistema não controla o que é gravado no AGHU; mostra apenas o status lido dele.
+- Alternativos: Origem Paciente Externo -> a Recepção escolhe o caminho (frasco, revisão ou IHQ externa) e marca as etapas feitas fora; o exame começa na etapa escolhida. Frasco segue o fluxo normal; revisão (bloco ou lâmina, só HP) começa na Microscopia; IHQ externa (bloco e lâmina, só IHQ) começa na fila de IHQ. A referência do exame de origem e o nº do agendamento no CMCE são opcionais. O externo não tem entrada separada: a solicitação aparece na lista como qualquer outra, depois que a AP a cadastra no AGHU.
 
 [CARE-UC005] Número Interno no Recebimento
 - Context: Conferência confirmada.
 - Action: Gerar o nº interno em transação e registrar o recebimento.
 - Result: Exame criado (ex.: CO-0003/26) com urgência e responsável.
-- Evaluation: Solicitação com código de tipo Congelação nasce urgente sem ação do técnico, e HP não; recebimentos simultâneos não repetem nº; campo obrigatório vazio impede avançar.
+- Evaluation: Solicitação com código de tipo Congelação nasce urgente sem ação do técnico, e HP não; recebimentos simultâneos não repetem nº; campo obrigatório vazio impede avançar; um HP externo de revisão começa na Microscopia e uma IHQ externa na fila de IHQ; o caminho externo em solicitação de origem interna é recusado; um CO recebido entra na fila da Congelação, urgente.
 
 ### UC006 - Receber Múltiplos Exames
 - Ator: Técnico de Recepção. (RF003, RF005, RF013)
-- Fluxo: Sistema detecta amostras com exames diferentes (ex.: 001 HP, 002 IHQ; ou 001 HP, 002 CO) -> Técnico recebe um exame ou todos, sempre com todas as amostras de cada exame -> Cada exame ganha o seu nº -> Os não recebidos ficam "aguardando recebimento" e são oferecidos na próxima bipagem -> IHQ fica vinculado ao HP da mesma solicitação. Na congelação, a CO é recebida primeiro; a sobra volta à Recepção cerca de 30 minutos depois e é recebida como HP, vinculado à CO.
+- Fluxo: Sistema detecta amostras com exames diferentes (ex.: 001 HP, 002 IHQ; ou 001 HP, 002 CO) -> Técnico recebe um exame ou todos, sempre com todas as amostras de cada exame -> Cada exame ganha o seu nº -> Os não recebidos ficam "aguardando recebimento" e são oferecidos na próxima bipagem -> IHQ fica vinculado ao HP da mesma solicitação. Na congelação, a CO é recebida primeiro; a sobra volta à Recepção depois e é recebida como um HP comum, com número próprio (HP-0000/AA), sem vínculo obrigatório com a CO (vínculo em aberto com o HC).
 
 [CARE-UC006] Desmembramento por Exame
 - Context: Solicitação com tipos de exame diferentes da AP.
@@ -169,7 +190,7 @@ graph LR
 ### UC009 - Receber IHQ Posterior
 - Ator: Técnico de Recepção / Médico Patologista / Sistema AGHU. (RF013)
 - Fluxo: Patologista abre o IHQ no AGHU -> Sistema o capta (UC001) -> Técnico confirma sem o material em mãos (o bloco já está no serviço); o checklist físico não se aplica -> Sistema gera o nº do IHQ vinculado ao HP de origem, mesmo que já liberado.
-- Alternativos: IHQ de material externo (bloco ou lâmina de outra instituição) -> recebido com o material e o checklist, sem HP interno, informando a referência do material de origem.
+- Alternativos: IHQ de material externo (bloco e lâmina de outra instituição, origem Paciente Externo) -> recebido com o material e o checklist pelo caminho IHQ externa (UC005), sem HP interno, informando a referência do material de origem; vai direto para a fila de IHQ (UC017).
 
 [CARE-UC009] Recebimento Sem Material Físico
 - Context: Pedido de IHQ para paciente com HP no serviço.
@@ -201,7 +222,7 @@ graph LR
 
 ### UC012 - Consultar Andamento
 - Ator: Técnico de Recepção. (RF002, RF018)
-- Fluxo: Buscar por nº interno, solicitação, prontuário ou nome -> Ver etapa atual e tempo nela, histórico de movimentações e rejeições, árvore amostra → blocos → lâminas com a descrição de cada amostra (ex.: lâmina A = base direita) e estágio do laudo (sem laudo, pré-laudo, aprovado aguardando liberação no AGHU, liberado) -> Responder a quem ligou.
+- Fluxo: Buscar por nº interno, solicitação, prontuário ou nome -> Ver etapa atual e tempo nela, histórico de movimentações e rejeições, árvore frasco → blocos → lâminas com a descrição de cada amostra (ex.: lâmina A = base direita) e estágio do laudo (sem laudo, pré-laudo, aprovado aguardando liberação no AGHU, liberado) -> Responder a quem ligou.
 - Regras: Tela só de consulta. A Recepção vê o estágio do laudo, nunca o texto de um laudo ainda não liberado. É a única restrição de visibilidade do MVP.
 
 [CARE-UC012] Consulta para Atendimento
@@ -220,6 +241,74 @@ graph LR
 - Action: Listar por período com a situação atual.
 - Result: Substitui a aba de rejeição da planilha.
 - Evaluation: Rejeição do dia aparece "aguardando nova amostra" e, após o recebimento, "recebida depois", sem sair do indicador.
+
+## 2.1 Especificação — Sub-sistema: Fluxo analítico
+Filas de trabalho: Congelação, Macroscopia, Processamento, IHQ, Microscopia e Arquivo. Não há fila nem setor de Citopatologia: a parte técnica da citologia é do Processamento (UC016) e a leitura e o laudo, da Microscopia.
+
+### UC014 - Realizar Congelação
+- Ator: Residente de plantão / Médico Patologista. (RF008, RF020, RF024)
+- Pré-condição: CO recebido na Recepção (UC005), que acionou o residente de plantão, o patologista e o técnico. O CO está na fila da Congelação, separada da Microscopia, sempre urgente.
+- Fluxo: Abrir o CO na fila da Congelação -> Sistema mostra, do AGHU e só para leitura, o nº interno (CO-0000/AA), a solicitação, o paciente, o registro (prontuário), o sexo, o material e a data -> Informar o residente, o patologista responsável e a quantidade de lâminas -> Escrever o laudo CO em texto livre -> "Copiar laudo" copia o texto para a área de transferência -> Usuário cola o laudo no AGHU, fora do sistema, e marca "laudo registrado no AGHU" (o sistema grava quem marcou e quando) -> "Concluir congelação" tira o CO da fila e o encerra, seguindo para o Arquivo. Etapas exibidas: Recepção → Congelação → Laudo → Copiado para o AGHU.
+- Alternativos: Nova margem enviada pelo cirurgião -> chega como nova solicitação no AGHU e é recebida como um novo CO, pelo recebimento normal (UC001 a UC005); não há margem dentro do CO. Sobra do material -> volta à Recepção e é recebida como um HP comum, com número próprio (HP-0000/AA), sem vínculo obrigatório com o CO. Laudo alterado depois de marcado como registrado no AGHU -> a marcação é desfeita, para ser copiado de novo.
+- Regras: No protótipo atual, o CO não passa por Macroscopia nem por Processamento (onde são feitas a coloração e a montagem está em aberto, seção 4). O sistema não escreve no AGHU. Não há horários dos passos, margens, "informado ao cirurgião" nem meta ou contador de 30 minutos. Depois de concluído, o CO não é mais editado.
+
+[CARE-UC014] Congelação com laudo copiado
+- Context: CO na fila da Congelação.
+- Action: Registrar residente, patologista, lâminas e laudo; copiar o laudo; marcar o registro no AGHU; concluir.
+- Result: CO encerrado, fora da fila, com o laudo e a marcação do AGHU gravados.
+- Evaluation: O CO não aparece nas filas de Macroscopia, Processamento ou Microscopia; "Copiar laudo" sem texto fica desabilitado; concluir sem residente, patologista, lâminas, laudo ou marcação do AGHU é recusado; depois de concluído, editar é recusado.
+
+### UC015 - Registrar Processamento (HP/HD)
+- Ator: Técnico do Processamento. (RF008, RF010, RF025, RF026)
+- Pré-condição: Exame HP ou HD encaminhado pela Macroscopia, com os cassetes (blocos) e as colorações especiais ("Col. Esp.") definidos lá.
+- Fluxo: Receber o exame na fila do Processamento ("recebi") -> Sistema mostra os blocos só para leitura e propõe, por bloco, 1 lâmina HE + 1 lâmina de cada coloração especial da Macroscopia -> Informar o técnico responsável e ajustar as quantidades; "+ Lâmina" acrescenta outra lâmina (HE ou especial) no bloco -> Sistema calcula "Quantidade de blocos" e "QTDE Lâminas" -> "Encaminhar à Microscopia" grava a data de saída do processamento ("Data Saída do Processamento"; no HD, "SAÍDA") e leva as lâminas para a fila da Microscopia.
+- Alternativos: Complemento pedido na Microscopia (novo recorte ou coloração especial) -> chega à fila do Processamento, gera novas lâminas no mesmo bloco e é concluído com a quantidade de lâminas novas e a data de conclusão (RF023).
+- Regras: Não há data e responsável de cada etapa interna (histotécnico, inclusão, corte, coloração, montagem) nem laudo nesta etapa (18/11). O Processamento não altera a quantidade de blocos. Não há distribuição de lâminas por pessoa. Lâminas sem etiqueta no MVP.
+
+[CARE-UC015] Lâminas por bloco
+- Context: HP com blocos e colorações especiais registrados na Macroscopia.
+- Action: Gerar a proposta de lâminas, permitir "+ Lâmina" e encaminhar.
+- Result: Lâminas registradas por bloco, totais calculados e data de saída gravada.
+- Evaluation: 3 blocos com GI geram por padrão 3 HE + 3 GI (6 lâminas); "+ Lâmina" no bloco A soma 7; o exame só é encaminhado com o técnico informado; depois do encaminhamento, o exame está na fila da Microscopia.
+
+### UC016 - Registrar Processamento de Citologia (CG/CCV)
+- Ator: Técnico do Processamento (CG) / Citotécnico (CCV). (RF008, RF014, RF026)
+- Pré-condição: Exame CG ou CCV recebido na Recepção (sem Macroscopia).
+- Fluxo CCV: Receber o exame na bancada do citopatológico, no Processamento -> Citotécnico cora e faz a triagem prévia, circulando as áreas alteradas -> Informar o citotécnico, a quantidade de lâminas e "triagem feita" -> Encaminhar à Microscopia, que grava a data de saída para o citopatologista.
+- Fluxo CG: Receber o exame -> Líquidos são centrifugados -> Informar o técnico responsável, a quantidade de lâminas, "tem cell-block?" (sim/não) e o patologista destinado -> Encaminhar à Microscopia, que grava a data da saída.
+- Alternativos: CG com cell-block -> o cell-block é registrado como um bloco, que passa pelas etapas do histopatológico, com as suas lâminas.
+- Regras: A leitura e o laudo são feitos na Microscopia; no CCV, pelo citopatologista, com a data de digitação do laudo. Não há fila de Citopatologia nem distribuição de lâminas como registro separado. A citologia não tem revisão de peça.
+
+[CARE-UC016] Citologia no Processamento
+- Context: CG ou CCV na fila do Processamento.
+- Action: Registrar os campos da aba CG ou CCV e encaminhar.
+- Result: Exame na fila da Microscopia com as lâminas e a data de saída.
+- Evaluation: Um CCV registra citotécnico, lâminas, triagem feita e a saída para o citopatologista; um CG com cell-block mostra o bloco na árvore da consulta; nenhum CG ou CCV aparece na Macroscopia.
+
+### UC017 - Realizar Rotina da IHQ
+- Ator: Técnico da IHQ. (RF008, RF010, RF013)
+- Pré-condição: IHQ pedido na Microscopia (recebido na Recepção sem material, UC009) ou IHQ externa recebida na Recepção (UC005).
+- Fluxo: Abrir o IHQ na fila de IHQ (situação "a fazer") -> Ver o HP de origem ("Nº HISTO") e a urgência -> Informar os blocos usados do HP, os anticorpos (lista fechada), o responsável e a quantidade de lâminas -> Situação "em andamento" -> Com as lâminas prontas, marcar "lâminas prontas" -> O IHQ segue para a fila da Microscopia (UC018).
+- Alternativos: Nova rodada de anticorpos -> mesmo nº IH, nova rodada na fila.
+- Regras: Sem etapas internas com data. O envio ao A.C. Camargo é decidido na Microscopia (RF023) e só é exibido aqui. O IHQ se liga só a HP.
+
+[CARE-UC017] Rotina técnica da IHQ
+- Context: IHQ na fila de IHQ.
+- Action: Registrar blocos, anticorpos, responsável, lâminas e situação.
+- Result: IHQ com lâminas prontas, na fila da Microscopia.
+- Evaluation: A situação passa por a fazer, em andamento e lâminas prontas; não há campo de data por etapa; um IHQ urgente aparece no topo; o envio ao A.C. Camargo aparece só para leitura.
+
+### UC018 - Laudar IHQ
+- Ator: Médico Patologista, na Microscopia. (RF013, RF014)
+- Pré-condição: IHQ com lâminas prontas (UC017), na fila da Microscopia.
+- Fluxo: Abrir o IHQ na fila da Microscopia -> Ver o HP de origem e os anticorpos -> Registrar o resultado de cada anticorpo e o laudo próprio do IHQ -> Aprovar o laudo; o texto é copiado manualmente para o AGHU -> O HP de origem volta à fila da Microscopia para ser fechado.
+- Regras: O IHQ tem nº e laudo próprios, pode ser liberado ou cancelado independentemente do HP, e se liga só a HP. Quem lauda o IHQ (o patologista do HP ou um dedicado) está em aberto (seção 4).
+
+[CARE-UC018] Laudo próprio do IHQ
+- Context: IHQ com lâminas prontas.
+- Action: Registrar resultados e laudo do IHQ e devolver o HP de origem à fila.
+- Result: IHQ laudado; HP de origem pronto para ser fechado.
+- Evaluation: O laudo do IHQ fica separado do laudo do HP; cancelar o IHQ não cancela o HP; depois do laudo do IHQ, o HP de origem aparece na fila da Microscopia.
 
 ## 3. Rastreabilidade com as reuniões
 
@@ -241,7 +330,12 @@ graph LR
 | Recepção vê o estágio do pré-laudo, sem conteúdo; árvore de materiais | UC012 |
 | Número interno no padrão do setor (HP-0001/26) | UC005, UC007 |
 | CO recebida primeiro e a sobra recebida depois como HP | UC006 |
+| Externo pela regulação aparece na lista como qualquer solicitação; caminho frasco, revisão ou IHQ externa escolhido na conferência (18/11) | UC005, UC009 |
 | Urgência com destaque visual e aviso sonoro ou pop-up | UC001, UC005 |
+| Congelação com fila própria, sem Macroscopia nem Processamento; laudo em texto livre copiado para o AGHU; sobra recebida como HP comum; nova margem é novo CO (visita de 16/09 e aba "Congela") | UC005, UC006, UC014 |
+| Processamento sem data por etapa interna: recebi, lâminas por bloco e encaminhamento; blocos definidos na Macroscopia (18/11) | UC015 |
+| Citologia na bancada do citopatológico, dentro do Processamento; leitura e laudo na Microscopia; sem fila de Citopatologia (fluxo TO-BE) | UC016 |
+| IHQ com rotina técnica na fila de IHQ e laudo do patologista na Microscopia (fluxo TO-BE e aba IHQ) | UC017, UC018 |
 | Siscan fora do escopo | — |
 
 ## 4. Pontos em aberto
@@ -253,3 +347,8 @@ graph LR
 - A urgência pré-marcada da Congelação pode ser desmarcada pelo técnico? A reunião disse que a Congelação "sempre" é urgente, mas falou em "pré-marcado" (UC005).
 - Siglas `COLUT` × `COUT2`: qual é biópsia e qual é peça de colo uterino (UC002).
 - Falta de peça percebida depois do recebimento (UC004, UC010).
+- Deve existir vínculo entre o HP da sobra e o CO? Hoje são exames independentes (UC006, UC014).
+- Na CCV, quem cora é a mesma pessoa que faz a triagem? A planilha tem uma única coluna "Citotécnico" (UC016).
+- Na congelação, a coloração e a montagem são feitas pelo residente na bancada (visita de 16/09) ou no Processamento (fluxo TO-BE)? (UC014)
+- O laudo da IHQ é feito pelo patologista que acompanha o HP ou por um patologista dedicado à IHQ? (UC018)
+- Lista fechada de colorações especiais e de anticorpos (UC015, UC017).

@@ -24,11 +24,21 @@
 * **Referência ao HP**: indicação do HP de origem em uma IHQ, no formato `HP-AAAA/N` (ex.: `HP-2025/24`).
 * **CMCE**: sistema de agendamento da SES-PE. O nº da solicitação no CMCE não vem do AGHU.
 * **SISCAN**: sistema de informação do câncer, do Ministério da Saúde.
-* **Nº interno**: identificador do exame na Anatomia Patológica, formado por sigla + sequencial (ex.: `HP 4757`). A sequência é independente por tipo e reinicia a cada ano.
+* **Nº interno**: identificador do exame na Anatomia Patológica, no formato da planilha `SIGLA-0000/AA` (ex.: `HP-0001/26`, `HD-0001/26`, `CO-0001/26`, `IH-0001/26`, `CG-0001/26`, `CV-0001/26`). A sequência é independente por sigla e reinicia a cada ano.
 * **Não conformidade**: problema encontrado na conferência (ex.: amostra sem etiqueta do AGHU) que faz o material ser devolvido ao setor de origem, sem gerar nº interno.
 * **Macroscopia**: etapa de avaliação a olho nu da peça, com sua descrição e a seleção dos fragmentos a processar.
-* **Cassete**: pequeno recipiente identificado que guarda os fragmentos de tecido durante o processamento.
-* **Cell-block**: bloco feito a partir do sedimento de uma amostra líquida, processado como um bloco de tecido.
+* **Cassete / bloco**: pequeno recipiente identificado que guarda os fragmentos de tecido; depois da inclusão, é o bloco. A quantidade é definida na Macroscopia.
+* **Cell-block**: bloco feito a partir do sedimento de uma amostra líquida (CG), processado como um bloco de tecido.
+* **Filas de trabalho**: Congelação, Macroscopia, Processamento, IHQ, Microscopia e Arquivo. Não há fila nem setor de Citopatologia.
+* **Congelação (fila)**: fila própria do CO, separada da Microscopia, sempre urgente.
+* **Processamento**: setor técnico. No HP/HD, registra o recebimento, as lâminas por bloco e o encaminhamento, sem data por etapa interna. A parte técnica da citologia (CG/CCV) é feita na bancada do citopatológico, dentro do Processamento.
+* **Microscopia**: leitura das lâminas e laudo (HP/HD, CG, CCV e IHQ) e pedido de complementos.
+* **IHQ (fila)**: rotina técnica da imuno-histoquímica (blocos, anticorpos, lâminas). O laudo do IHQ é feito na Microscopia.
+* **Coloração especial**: coloração além do HE (ex.: GI = Giemsa), anotada na Macroscopia ("Col. Esp.") e aplicada a todos os blocos do exame. Lista fechada.
+* **Lâmina HE**: lâmina de rotina, corada com hematoxilina-eosina; uma por bloco, por padrão.
+* **Complemento**: pedido feito na Microscopia: novo recorte, coloração especial, revisão da peça, IHQ ou rede terceirizada.
+* **Citotécnico**: no CCV, cora as lâminas e faz a triagem prévia, circulando as áreas alteradas.
+* **Citopatologista**: patologista que lê as lâminas do CCV e lauda, na Microscopia.
 
 ## 3. Referências
 * Normas da ANS, CFM e manuais internos.

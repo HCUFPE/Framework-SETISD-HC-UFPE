@@ -7,15 +7,17 @@
           {{ descricaoDaOrdem }} Clique em uma linha para conferir.
         </p>
       </div>
-      <button
-        v-if="store.filtrosAtivos || store.ordenacaoDaLista"
-        type="button"
-        class="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-100"
-        data-testid="limpar-filtros"
-        @click="limparFiltros"
-      >
-        Limpar filtros e ordenação
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-if="store.filtrosAtivos || store.ordenacaoDaLista"
+          type="button"
+          class="px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-100"
+          data-testid="limpar-filtros"
+          @click="limparFiltros"
+        >
+          Limpar filtros e ordenação
+        </button>
+      </div>
     </div>
 
     <div class="w-full overflow-x-auto" :class="{ 'opacity-60': store.carregandoLista }">
@@ -66,7 +68,7 @@
               <select
                 v-else-if="coluna.filtro === 'bancada'"
                 v-model="store.filtrosDaLista.bancada"
-                aria-label="Filtrar por bancada"
+                aria-label="Filtrar por tipo de exame"
                 :class="CAMPO_FILTRO"
                 data-testid="filtro-bancada"
                 @change="aplicarFiltros"
@@ -86,7 +88,7 @@
             data-testid="linha-lista"
             @click="emit('abrir', linha.codigo)"
           >
-            <td class="px-3 py-3">
+            <td class="px-3 py-3 whitespace-nowrap">
               <button
                 type="button"
                 class="font-bold text-paper-primary-hover hover:underline"
@@ -96,20 +98,20 @@
               </button>
               <span
                 v-if="linha.urgente"
-                class="ml-2 px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold text-white"
+                class="inline-block ml-2 px-2 py-0.5 rounded-full bg-red-600 text-xs font-bold leading-4 text-white whitespace-nowrap"
                 data-testid="urgente-lista"
               >
                 Urgente
               </span>
             </td>
             <td class="px-3 py-3 whitespace-nowrap">{{ formatarDia(linha.data_solicitacao) }}</td>
-            <td class="px-3 py-3 whitespace-nowrap">
+            <td class="px-3 py-3 min-w-40">
               {{ linha.paciente.nome }}
               <span v-if="linha.paciente.idade !== null" class="text-gray-500">· {{ linha.paciente.idade }} anos</span>
             </td>
             <td class="px-3 py-3 whitespace-nowrap">{{ linha.paciente.prontuario || 'Sem prontuário' }}</td>
-            <td class="px-3 py-3 whitespace-nowrap">{{ linha.origem }}</td>
-            <td class="px-3 py-3">
+            <td class="px-3 py-3">{{ linha.origem }}</td>
+            <td class="px-3 py-3 min-w-36">
               {{ linha.especialidade || 'Não informada' }}
               <p v-if="linha.unidade" class="text-xs text-gray-500">{{ linha.unidade }}</p>
             </td>
@@ -126,11 +128,14 @@
               {{ linha.amostras_recebiveis }} de {{ linha.total_amostras }}
             </td>
             <td class="px-3 py-3 whitespace-nowrap">
-              <span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold" :class="SITUACOES[linha.situacao].classe">
-                {{ SITUACOES[linha.situacao].rotulo }}
+              <span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold" :class="SITUACOES_NA_LISTA[linha.situacao].classe">
+                {{ SITUACOES_NA_LISTA[linha.situacao].rotulo }}
               </span>
               <p v-if="linha.numeros_internos.length" class="mt-1 text-xs font-medium text-gray-600">
                 {{ linha.numeros_internos.join(', ') }}
+              </p>
+              <p v-if="linha.motivo_devolucao" class="mt-1 text-xs text-orange-800" data-testid="motivo-devolucao">
+                {{ linha.motivo_devolucao }}
               </p>
             </td>
           </tr>
@@ -195,7 +200,7 @@ import { useToast } from 'vue-toastification';
 import Card from '../Card.vue';
 import {
   mensagemDeErro,
-  SITUACOES,
+  SITUACOES_NA_LISTA,
   useRecebimentoStore,
   type ColunaDaLista,
 } from '../../stores/recebimento';
@@ -211,7 +216,7 @@ const VIZINHAS_DA_ATUAL = 1;
 const CAMPO_FILTRO = 'w-full min-w-24 px-2 py-1 text-sm font-normal text-gray-700 bg-white border border-gray-300 rounded normal-case';
 const ESPERA_DA_DIGITACAO_MS = 400;
 
-/** Bancadas que podem aparecer na lista (as mesmas cadastradas para o recebimento). */
+/** Tipos de exame que podem aparecer na lista (os mesmos cadastrados para o recebimento). */
 const BANCADAS = ['CCV', 'CG', 'CO', 'HP', 'IHQ'];
 
 interface ColunaDaTabela {
@@ -229,7 +234,7 @@ const COLUNAS: ColunaDaTabela[] = [
   { chave: 'prontuario', rotulo: 'Prontuário', ordenavel: 'prontuario', filtro: 'texto' },
   { chave: 'origem', rotulo: 'Origem', ordenavel: 'origem', filtro: 'texto' },
   { chave: 'clinica', rotulo: 'Clínica', ordenavel: 'clinica', filtro: 'texto' },
-  { chave: 'bancadas', rotulo: 'Bancadas', filtro: 'bancada' },
+  { chave: 'bancadas', rotulo: 'Exames', filtro: 'bancada' },
   { chave: 'amostras', rotulo: 'Amostras' },
   { chave: 'situacao', rotulo: 'Situação' },
 ];
@@ -246,7 +251,7 @@ const ROTULOS: Record<ColunaDaLista, string> = {
 /** Texto sob o título: diz qual é a ordem atual, para a ordenação nunca ficar implícita. */
 const descricaoDaOrdem = computed(() => {
   const ordenacao = store.ordenacaoDaLista;
-  if (!ordenacao) return 'Urgências aguardando recebimento primeiro; depois, das mais recentes para as mais antigas.';
+  if (!ordenacao) return 'Congelações aguardando recebimento primeiro; depois, da mais antiga para a mais nova.';
   const direcao = ordenacao.direcao === 'asc' ? 'crescente' : 'decrescente';
   return `Ordenadas por ${ROTULOS[ordenacao.coluna]} (${direcao}).`;
 });

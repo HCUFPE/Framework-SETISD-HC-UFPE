@@ -3,38 +3,40 @@
 @theme {
   --font-family-sans: 'Nunito', sans-serif;
 
-  --color-paper-bg: #f4f3ef;
-  --color-paper-text: #66615b;
-  --color-paper-sidebar: #424242;
-  --color-paper-active-link: #5a5a5a; /* Light Gray for active link */
+  /* Tema PATLOG (protótipo da equipe). Os nomes paper-* foram mantidos para que os
+     componentes do framework herdem a paleta sem alteração. */
+  --color-paper-bg: #f3f4f6;
+  --color-paper-text: #475569;
+  --color-paper-sidebar: #0f3d4c;
+  --color-paper-active-link: #1d5a6c;
 
   /* Default */
-  --color-paper-default: #66615b;
-  --color-paper-default-hover: #55504a;
+  --color-paper-default: #475569;
+  --color-paper-default-hover: #334155;
 
   /* Primary */
-  --color-paper-primary: #7a9e9f;
-  --color-paper-primary-hover: #6a8d8e;
+  --color-paper-primary: #0e7490;
+  --color-paper-primary-hover: #155e75;
 
   /* Info */
-  --color-paper-info: #68b3c8;
-  --color-paper-info-hover: #58a2b7;
+  --color-paper-info: #0369a1;
+  --color-paper-info-hover: #075985;
 
   /* Success */
-  --color-paper-success: #7ac29a;
-  --color-paper-success-hover: #6ab189;
+  --color-paper-success: #15803d;
+  --color-paper-success-hover: #166534;
 
-  /* Warning */
+  /* Warning: usado também nos contadores das filas, sempre com texto escuro. */
   --color-paper-warning: #f3bb45;
   --color-paper-warning-hover: #e2ac34;
 
-  /* Danger */
-  --color-paper-danger: #eb5e28;
-  --color-paper-danger-hover: #d95524;
+  /* Danger: não conformidade e ações de devolução. */
+  --color-paper-danger: #c2410c;
+  --color-paper-danger-hover: #9a3412;
 
-  --color-paper-disabled: #E0E0E0; /* Light Gray */
+  --color-paper-disabled: #e0e0e0;
 
-  --shadow-paper: 0 2px 2px 0 rgba(204, 197, 185, 0.5);
+  --shadow-paper: 0 1px 3px 0 rgba(15, 23, 42, 0.10);
 }
 
 @layer components {
@@ -85,5 +87,30 @@
 
   .form-control-icon {
     @apply absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none;
+  }
+}
+/* Impressão de etiquetas, ficha de trabalho e termo de não conformidade: só a área de impressão
+   vai para o papel (componente AreaDeImpressao). */
+.area-impressao {
+  display: none;
+}
+
+@media print {
+  body > *:not(.area-impressao) {
+    display: none !important;
+  }
+
+  .area-impressao {
+    display: block;
+    color: #000000;
+    font-family: 'Nunito', sans-serif;
+  }
+
+  .pagina-impressa {
+    break-after: page;
+  }
+
+  .pagina-impressa:last-child {
+    break-after: auto;
   }
 }

@@ -23,6 +23,8 @@ COLUNAS_VIEW = (
     "nome_exame",
     "descricao_material",
 )
+# Coluna opcional: o CSV exportado ainda não traz o sexo, que a aba "Congela" mostra (RF024).
+COLUNA_SEXO = "sexo"
 
 FORMATO_DATA_AGHU = "%d/%m/%Y"
 # O AGHU traz caracteres invisíveis, que quebrariam comparações e filtros por andar.
@@ -89,6 +91,7 @@ def montar_solicitacao(linhas: List[Mapping[str, Any]]) -> Optional[Dict[str, An
         "data_solicitacao": converter_data(primeira["data_solicitacao"]),
         "nome_paciente": limpar_texto(primeira["nome_paciente"]),
         "data_nascimento": converter_data(primeira["data_nascimento"]),
+        "sexo": _texto_ou_nulo(primeira.get(COLUNA_SEXO)),
         "prontuario": _texto_ou_nulo(primeira["prontuario"]),
         "especialidade": _texto_ou_nulo(primeira["especialidade"]),
         "convenio": _texto_ou_nulo(primeira["convenio"]),

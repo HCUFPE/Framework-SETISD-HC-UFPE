@@ -8,6 +8,10 @@ from ..auth.auth import auth_handler, JWT_EXP_HOURS, REFRESH_TOKEN_EXP_DAYS
 from ..resources.database import get_app_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..controllers import administracao_controller
+from ..dependencies import get_administracao_provider
+from ..providers.interfaces.administracao_provider_interface import AdministracaoProviderInterface
+
 router = APIRouter(prefix="/api", tags=["Authentication"])
 
 @router.post("/login")
@@ -15,7 +19,8 @@ async def login(
     response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     remember_me: bool = Form(False),
-    db: AsyncSession = Depends(get_app_db_session)
+    db: AsyncSession = Depends(get_app_db_session),
+    administracao_provider: AdministracaoProviderInterface = Depends(get_administracao_provider),
 ):
     """
     Logs in a user, returns a JWT access token, and optionally sets an HttpOnly refresh token cookie.
@@ -26,6 +31,9 @@ async def login(
         raise e
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"An unexpected error occurred: {e}")
+
+    # Etapa 2 (autorização local): usuário inativo no PATLOG não entra; o ativo leva o perfil local.
+    user = await administracao_controller.autorizar_login(user, administracao_provider)
 
     access_token_expires = timedelta(minutes=15) if remember_me else timedelta(hours=JWT_EXP_HOURS)
     access_token = auth_handler.create_access_token(
@@ -47,7 +55,12 @@ async def login(
     return {"access_token": access_token, "token_type": "bearer"}
 
 @router.post("/token/refresh")
-async def refresh_token(request: Request, response: Response, db: AsyncSession = Depends(get_app_db_session)):
+async def refresh_token(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_app_db_session),
+    administracao_provider: AdministracaoProviderInterface = Depends(get_administracao_provider),
+):
     """
     Refreshes the access token using a valid refresh token from an HttpOnly cookie.
     """
@@ -62,6 +75,7 @@ async def refresh_token(request: Request, response: Response, db: AsyncSession =
     except HTTPException as e:
         # Handle cases where the user might not exist in AD anymore
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Failed to re-authenticate user: {e.detail}")
+    user_full_info = await administracao_controller.autorizar_login(user_full_info, administracao_provider)
 
     # Invalidate the old refresh token (optional: implement rotation for better security)
     await auth_handler.invalidate_refresh_token(refresh_token, db)
