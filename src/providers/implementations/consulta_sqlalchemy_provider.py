@@ -88,6 +88,17 @@ class ConsultaSqlalchemyProvider(ConsultaProviderInterface):
         )
         return [_resumo(exame, fluxo) for exame, fluxo in resultado.all()]
 
+    async def listar_recentes(self, limite: int = 50) -> List[Dict[str, Any]]:
+        """Exames ativos do mais recente ao mais antigo, para a lista inicial da Consulta."""
+        resultado = await self.session.execute(
+            select(Exame, FluxoExame)
+            .outerjoin(FluxoExame, FluxoExame.exame_id == Exame.id)
+            .where(Exame.deleted_at.is_(None))
+            .order_by(Exame.recebido_em.desc(), Exame.id.desc())
+            .limit(limite)
+        )
+        return [_resumo(exame, fluxo) for exame, fluxo in resultado.all()]
+
     async def _amostras_com_materiais(self, exame_id: int) -> List[Dict[str, Any]]:
         """Árvore frasco → blocos (cassetes) → lâminas do exame."""
         amostras = (

@@ -169,6 +169,13 @@ async def _codigos_pelo_nome(
     return {item["codigo"]: item.get("nome_paciente") for item in pagina.get("solicitacoes", [])}
 
 
+async def listar_recentes(consulta_provider: ConsultaProviderInterface) -> Dict[str, Any]:
+    """Lista inicial da Consulta: os exames recebidos mais recentes, sem ler o AGHU."""
+    recentes = await consulta_provider.listar_recentes(limite=LIMITE_RESULTADOS)
+    exames = [_resumo_para_resposta(item) for item in recentes]
+    return {"termo": "", "total": len(exames), "exames": exames}
+
+
 async def buscar_exames(
     termo: str,
     consulta_provider: ConsultaProviderInterface,

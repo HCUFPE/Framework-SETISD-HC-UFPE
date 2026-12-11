@@ -21,14 +21,15 @@
       {{ erro }}
     </p>
 
-    <!-- Vários exames para o mesmo termo (ex.: prontuário ou nome) -->
+    <!-- Lista inicial (recebidos mais recentes) ou vários exames para o mesmo termo -->
     <section
-      v-if="resultado && resultado.total > 1"
+      v-if="resultado && temLista && !exameNaUrl"
       class="bg-white shadow-paper rounded-lg overflow-x-auto"
       data-testid="resultados-consulta"
     >
       <h2 class="px-5 pt-4 pb-2 text-base font-bold text-gray-800">
-        {{ resultado.total }} exames encontrados para “{{ resultado.termo }}”
+        <template v-if="listaInicial">Recebidos recentemente</template>
+        <template v-else>{{ resultado.total }} exames encontrados para “{{ resultado.termo }}”</template>
       </h2>
       <table class="w-full text-sm">
         <thead>
@@ -64,6 +65,16 @@
         </tbody>
       </table>
     </section>
+
+    <button
+      v-if="temLista && exameNaUrl"
+      type="button"
+      class="text-sm font-semibold text-paper-primary hover:underline"
+      data-testid="voltar-lista-consulta"
+      @click="voltarParaLista"
+    >
+      ← Voltar para a lista
+    </button>
 
     <p v-if="carregandoExame" class="px-4 py-6 text-center text-gray-500">Carregando o exame...</p>
 
@@ -209,6 +220,17 @@ const buscando = ref(false);
 const carregandoExame = ref(false);
 const erro = ref<string | null>(null);
 
+/** Sem termo na URL, a tela mostra os exames recebidos mais recentes. */
+const listaInicial = computed(() => !!resultado.value && !resultado.value.termo);
+
+/** Há uma lista para escolher: a inicial ou vários resultados da busca. */
+const temLista = computed(
+  () => !!resultado.value && (resultado.value.total > 1 || (listaInicial.value && resultado.value.total > 0)),
+);
+
+/** Com um exame escolhido, a tela mostra só o detalhe dele; a lista volta pelo "Voltar para a lista". */
+const exameNaUrl = computed(() => !!Number(route.query.exame));
+
 /** Tempo na etapa e responsável (UC012), no balão da etapa atual para manter o layout do protótipo. */
 const dicaDaEtapa = computed(() => {
   if (!exame.value) return '';
@@ -261,19 +283,40 @@ async function executarBusca(texto: string, exameId: number | null) {
 /** A busca fica na URL (?termo=...&exame=...), para voltar e compartilhar a consulta. */
 function buscar() {
   const texto = termo.value.trim();
-  if (!texto) {
-    erro.value = 'Informe o que deseja buscar.';
-    return;
-  }
-  router.push({ path: '/consulta', query: { termo: texto } });
+  // Busca vazia volta à lista inicial.
+  router.push({ path: '/consulta', query: texto ? { termo: texto } : {} });
 }
 
 function abrir(exameId: number) {
   router.push({ path: '/consulta', query: { ...route.query, exame: String(exameId) } });
 }
 
+function voltarParaLista() {
+  const { exame: _exame, ...semExame } = route.query;
+  router.push({ path: '/consulta', query: semExame });
+}
+
 function abrirVinculo(exameId: number, numeroInterno: string) {
   router.push({ path: '/consulta', query: { termo: numeroInterno, exame: String(exameId) } });
+}
+
+/** Carrega a lista inicial (uma vez) e, se a URL pedir, o exame escolhido nela. */
+async function carregarListaInicial(exameId: number | null) {
+  if (!listaInicial.value) {
+    buscando.value = true;
+    erro.value = null;
+    try {
+      resultado.value = await consultaService.buscar();
+      if (resultado.value.total === 0) erro.value = 'Nenhum exame recebido ainda.';
+    } catch (falha) {
+      resultado.value = null;
+      erro.value = mensagemDeErro(falha, 'Não foi possível carregar os exames recentes.');
+    } finally {
+      buscando.value = false;
+    }
+  }
+  if (exameId) await carregarExame(exameId);
+  else exame.value = null;
 }
 
 async function sincronizarComAUrl() {
@@ -281,8 +324,7 @@ async function sincronizarComAUrl() {
   const exameId = Number(route.query.exame) || null;
   termo.value = texto;
   if (!texto) {
-    resultado.value = null;
-    exame.value = null;
+    await carregarListaInicial(exameId);
     return;
   }
   if (resultado.value?.termo === texto && exameId) {
