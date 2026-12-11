@@ -3,17 +3,19 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.audit_helper import registrar_auditoria
 from ..helpers.etapas_helper import contar_abas_filas
-from ..models.exame import Amostra, Exame, ProcedimentoHp, ETAPA_RECEPCAO
+from ..models.exame import Amostra, Congelacao, Exame, ProcedimentoHp, ETAPA_ARQUIVO, ETAPA_RECEPCAO
 from ..models.macroscopia_processamento import Cassete, FluxoExame, Lamina
 
 FUSO_HOSPITAL = ZoneInfo("America/Recife")
 CATEGORIA_AUDITORIA = "NEGOCIO_CLINICO"
 TIPOS_MACROSCOPIA = ("HP", "CO")
+# Marca, no fluxo, o exame cuja chegada ao Arquivo já foi confirmada (sem coluna nova).
+SUBSTATUS_NO_ARQUIVO = "NO_ARQUIVO"
 
 
 def _agora() -> datetime:
@@ -51,9 +53,84 @@ def _proxima_etapa_cassetes(cassetes: List[Cassete]) -> str:
     return f"{label} · pronto para Microscopia"
 
 
+async def _listar_fila_arquivo(db: AsyncSession) -> Dict[str, Any]:
+    """
+    Fila do Arquivo: "a receber" são os exames que chegaram à etapa Arquivo (CO concluído ou laudo
+    concluído na Microscopia); "na fila" são os que tiveram a chegada confirmada no Arquivo.
+    """
+    etapa_efetiva = func.coalesce(FluxoExame.etapa_atual, Exame.etapa_atual)
+    resultado = await db.execute(
+        select(Exame, FluxoExame, Congelacao)
+        .outerjoin(FluxoExame, FluxoExame.exame_id == Exame.id)
+        .outerjoin(Congelacao, Congelacao.exame_id == Exame.id)
+        .where(
+            Exame.deleted_at.is_(None),
+            or_(etapa_efetiva == ETAPA_ARQUIVO, Exame.etapa_atual == ETAPA_ARQUIVO),
+        )
+        .order_by(Exame.id)
+    )
+    linhas = resultado.all()
+    ids = [exame.id for exame, _, _ in linhas]
+    blocos: Dict[int, int] = {}
+    laminas: Dict[int, int] = {}
+    if ids:
+        for exame_id, total in (
+            await db.execute(select(Cassete.exame_id, func.count()).where(Cassete.exame_id.in_(ids)).group_by(Cassete.exame_id))
+        ).all():
+            blocos[exame_id] = total
+        for exame_id, total in (
+            await db.execute(select(Lamina.exame_id, func.count()).where(Lamina.exame_id.in_(ids)).group_by(Lamina.exame_id))
+        ).all():
+            laminas[exame_id] = total
+
+    a_receber: List[Dict[str, Any]] = []
+    fila: List[Dict[str, Any]] = []
+    for exame, fluxo, congelacao in linhas:
+        if congelacao is not None:
+            qtde = congelacao.qtde_laminas or 0
+            material = f"{qtde} lâmina(s) de congelação" if qtde else "Lâminas de congelação"
+            de_onde, enviado_em = "Congelação", congelacao.concluido_em
+        else:
+            partes = []
+            if laminas.get(exame.id):
+                partes.append(f"{laminas[exame.id]} lâmina(s)")
+            if blocos.get(exame.id):
+                partes.append(f"{blocos[exame.id]} bloco(s)")
+            material = " · ".join(partes) or "Lâminas"
+            de_onde, enviado_em = "Microscopia", exame.arquivado_em
+        paciente = f"Pront. {exame.prontuario}" if exame.prontuario else exame.origem
+        if fluxo is not None and fluxo.substatus == SUBSTATUS_NO_ARQUIVO:
+            fila.append(
+                {
+                    "id": str(exame.id),
+                    "numeroInterno": exame.numero_interno,
+                    "urgente": False,
+                    "paciente": paciente,
+                    "chegouEm": _formatar_hora_local(fluxo.chegou_setor_em),
+                    "responsavelStatus": "livre",
+                    "detalhe": f"{material} · arquivar",
+                }
+            )
+        else:
+            a_receber.append(
+                {
+                    "id": str(exame.id),
+                    "numeroInterno": exame.numero_interno,
+                    "paciente": paciente,
+                    "oQueChega": material,
+                    "deOnde": de_onde,
+                    "enviado": _formatar_hora_local(enviado_em),
+                }
+            )
+    return {"setor": "arquivo", "abas": await contar_abas_filas(db), "a_receber": a_receber, "fila": fila}
+
+
 async def listar_fila_setor(
     setor: str, usuario_atual: str, db: AsyncSession
 ) -> Dict[str, Any]:
+    """Fila de um setor: itens a receber, itens na fila e os contadores das abas."""
+    if setor == "arquivo":
+        return await _listar_fila_arquivo(db)
     # Contadores para as abas superiores
     res_exames_hp = await db.execute(
         select(Exame).where(
@@ -227,6 +304,17 @@ async def confirmar_chegada_setor(
         fluxo.chegou_setor_em = agora
         fluxo.recebido_setor_por = usuario
         fluxo.responsavel_usuario = None
+    elif setor == "arquivo":
+        etapa = fluxo.etapa_atual if fluxo is not None else exame.etapa_atual
+        if ETAPA_ARQUIVO not in (etapa, exame.etapa_atual):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Exame ainda não foi encaminhado ao Arquivo.")
+        if fluxo is None:  # CO concluído na Congelação não tem fluxo.
+            fluxo = FluxoExame(exame_id=exame_id, etapa_atual=ETAPA_ARQUIVO, chegou_setor_em=agora, recebido_setor_por=usuario)
+            db.add(fluxo)
+        fluxo.etapa_atual = ETAPA_ARQUIVO
+        fluxo.substatus = SUBSTATUS_NO_ARQUIVO
+        fluxo.chegou_setor_em = agora
+        fluxo.recebido_setor_por = usuario
 
     await db.commit()
 

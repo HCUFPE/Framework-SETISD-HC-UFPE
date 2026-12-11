@@ -21,80 +21,39 @@ import FilaSetor from '../components/FilaSetor.vue';
 import { fluxoService } from '../services/fluxoService';
 
 const router = useRouter();
-const CHAVE_STORAGE = 'fila-arquivo-v1';
+
+// Lista de exemplo que versões anteriores guardavam no navegador: apaga para não reaparecer.
+localStorage.removeItem('fila-arquivo-v1');
+
 const abas = ref([
-  { key: 'congelacao', label: 'Congelação', count: 1, route: '/filas/congelacao' },
-  { key: 'macroscopia', label: 'Macroscopia', count: 6, route: '/filas/macroscopia' },
-  { key: 'processamento', label: 'Processamento', count: 5, route: '/filas/processamento' },
-  { key: 'ihq', label: 'IHQ', count: 3, route: '/filas/ihq' },
-  { key: 'microscopia', label: 'Microscopia', count: 5, route: '/filas/microscopia' },
-  { key: 'arquivo', label: 'Arquivo', count: 4, route: '/filas/arquivo' },
+  { key: 'congelacao', label: 'Congelação', count: 0, route: '/filas/congelacao' },
+  { key: 'macroscopia', label: 'Macroscopia', count: 0, route: '/filas/macroscopia' },
+  { key: 'processamento', label: 'Processamento', count: 0, route: '/filas/processamento' },
+  { key: 'ihq', label: 'IHQ', count: 0, route: '/filas/ihq' },
+  { key: 'microscopia', label: 'Microscopia', count: 0, route: '/filas/microscopia' },
+  { key: 'arquivo', label: 'Arquivo', count: 0, route: '/filas/arquivo' },
 ]);
 const aReceber = ref<any[]>([]);
 const fila = ref<any[]>([]);
 
-const salvarNoStorage = () => {
-  try { localStorage.setItem(CHAVE_STORAGE, JSON.stringify({ abas: abas.value, aReceber: aReceber.value, fila: fila.value })); } catch {}
-};
-const carregarDoStorage = () => {
-  try {
-    const salvo = localStorage.getItem(CHAVE_STORAGE);
-    if (!salvo) return false;
-    const dados = JSON.parse(salvo);
-    if (!dados.fila?.length && !dados.aReceber?.length) return false;
-    abas.value = dados.abas || abas.value;
-    aReceber.value = dados.aReceber || [];
-    fila.value = dados.fila || [];
-    return true;
-  } catch { return false; }
-};
-
-const carregarMock = () => {
-  abas.value = [
-    { key: 'congelacao', label: 'Congelação', count: 1, route: '/filas/congelacao' },
-    { key: 'macroscopia', label: 'Macroscopia', count: 6, route: '/filas/macroscopia' },
-    { key: 'processamento', label: 'Processamento', count: 5, route: '/filas/processamento' },
-    { key: 'ihq', label: 'IHQ', count: 3, route: '/filas/ihq' },
-    { key: 'microscopia', label: 'Microscopia', count: 5, route: '/filas/microscopia' },
-    { key: 'arquivo', label: 'Arquivo', count: 4, route: '/filas/arquivo' },
-  ];
-  aReceber.value = [
-    { id: 'r1', numeroInterno: 'HP-0380/26', oQueChega: '5 blocos + 6 lâminas', deOnde: 'Microscopia', enviado: 'Hoje 14:40' },
-    { id: 'r2', numeroInterno: 'CV-0490/26', oQueChega: '2 lâminas', deOnde: 'Microscopia', enviado: 'Hoje 15:00' },
-  ];
-  fila.value = [
-    { id: '1', numeroInterno: 'HP-0375/26', paciente: 'Paulo R. Mendes', chegouEm: 'Hoje 09:10', responsavelStatus: 'livre', detalhe: 'Blocos + lâminas - arquivar' },
-    { id: '2', numeroInterno: 'HP-0370/26', paciente: 'Ana C. Ferreira', chegouEm: 'Hoje 10:30', responsavelStatus: 'livre', detalhe: 'Blocos - arquivar' },
-    { id: '3', numeroInterno: 'CV-0485/26', paciente: 'Lúcia H. Prado', chegouEm: '07/12 16:00', responsavelStatus: 'bloqueado', responsavelNome: 'Jorge Santana', detalhe: 'Lâminas - arquivar' },
-    { id: '4', numeroInterno: 'HP-0365/26', paciente: 'Carlos E. Silva', chegouEm: '07/12 11:20', responsavelStatus: 'livre', detalhe: 'Blocos + lâminas - arquivar' },
-  ];
-  salvarNoStorage();
-};
-
 const carregarFila = async () => {
-  if (carregarDoStorage()) return;
   try {
     const dados = await fluxoService.listarFilaSetor('arquivo');
     if (dados.abas) abas.value = dados.abas;
-    aReceber.value = dados.a_receber || dados.aReceber || [];
+    aReceber.value = dados.a_receber || [];
     fila.value = dados.fila || [];
-    if (!fila.value.length) carregarMock();
-    else salvarNoStorage();
-  } catch { carregarMock(); }
-};
-
-const moverParaFila = (item: any) => {
-  if (fila.value.find((f) => String(f.id) === String(item.id))) return;
-  fila.value = [...fila.value, { id: item.id, numeroInterno: item.numeroInterno, paciente: item.paciente || 'Paciente da recepção', chegouEm: 'Agora', responsavelStatus: 'livre', detalhe: item.oQueChega || 'Recebido' }];
-  salvarNoStorage();
+  } catch (err: any) {
+    alert(err?.response?.data?.detail || 'Não foi possível carregar a fila do Arquivo.');
+  }
 };
 
 const handleConfirmarChegada = async (id: string) => {
-  const item = aReceber.value.find((i) => String(i.id) === String(id));
-  if (!item) return;
-  aReceber.value = aReceber.value.filter((i) => String(i.id) !== String(id));
-  moverParaFila(item);
-  try { await fluxoService.confirmarChegadaSetor('arquivo', id); } catch {}
+  try {
+    await fluxoService.confirmarChegadaSetor('arquivo', id);
+    await carregarFila();
+  } catch (err: any) {
+    alert(err?.response?.data?.detail || 'Erro ao confirmar chegada no Arquivo.');
+  }
 };
 
 const handleBipar = async (codigo: string) => {
@@ -106,8 +65,9 @@ const handleBipar = async (codigo: string) => {
   else alert(`Código "${codigo}" não encontrado na fila do Arquivo.`);
 };
 
+// O detalhe do Arquivo ainda não existe: abre o exame na Consulta, com o histórico.
 const handleAbrirCaso = (id: string) => {
-  router.push(`/arquivo/${id}`);
+  router.push({ path: '/consulta', query: { exame: id } });
 };
 
 onMounted(carregarFila);
