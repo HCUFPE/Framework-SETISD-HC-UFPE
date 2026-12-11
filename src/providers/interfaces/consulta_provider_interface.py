@@ -27,6 +27,13 @@ class ConsultaProviderInterface(ABC):
         """
 
     @abstractmethod
+    async def listar_recentes(self, limite: int = 50) -> List[Dict[str, Any]]:
+        """
+        Retorna os exames ativos mais recentes (pela data de recebimento), para a lista inicial
+        da Consulta. Cada item tem os mesmos campos de `buscar_exames`.
+        """
+
+    @abstractmethod
     async def obter_exame(self, exame_id: int) -> Optional[Dict[str, Any]]:
         """
         Retorna tudo o que a Consulta mostra de um exame ativo, ou None se ele não existir.

@@ -26,7 +26,6 @@ const abas = ref([
   { key: 'processamento', label: 'Processamento', count: 0, route: '/filas/processamento' },
   { key: 'ihq', label: 'IHQ', count: 0, route: '/filas/ihq' },
   { key: 'microscopia', label: 'Microscopia', count: 0, route: '/filas/microscopia' },
-  { key: 'citopatologia', label: 'Citopatologia', count: 0, route: '/filas/citopatologia' },
   { key: 'arquivo', label: 'Arquivo', count: 0, route: '/filas/arquivo' },
 ]);
 const aReceber = ref<any[]>([]);

@@ -121,16 +121,6 @@
       </section>
 
       <div
-        v-if="store.solicitacao.exames.length > 1"
-        class="px-4 py-3 rounded-md border border-blue-200 bg-blue-50 text-sm text-blue-900"
-        data-testid="aviso-varios-exames"
-      >
-        Cada exame da solicitação recebe o seu número. A IHQ da mesma solicitação de um HP fica vinculada a
-        ele automaticamente, mesmo que os dois sejam recebidos em momentos diferentes. Com CO e HP, a CO
-        pode ser recebida agora e o HP quando a sobra voltar da congelação.
-      </div>
-
-      <div
         v-if="naoConformidadesPendentes.length"
         class="px-4 py-3 rounded-md border border-orange-300 bg-orange-50 text-sm text-orange-900"
         data-testid="alerta-devolucao"

@@ -110,3 +110,18 @@ async def test_exame_inexistente_retorna_404_com_detalhe(api):
     resposta = await api.get(f"{BASE}/exames/999")
     assert resposta.status_code == 404
     assert resposta.json() == {"detail": "Exame não encontrado."}
+
+
+async def test_sem_termo_traz_a_lista_inicial_dos_mais_recentes(api):
+    vazia = await api.get(f"{BASE}/exames")
+    assert vazia.status_code == 200, vazia.text
+    assert vazia.json() == {"termo": "", "total": 0, "exames": []}
+
+    exame_id = await receber_hp(api)
+    for parametros in ({}, {"termo": "   "}):
+        resposta = await api.get(f"{BASE}/exames", params=parametros)
+        assert resposta.status_code == 200, resposta.text
+        corpo = resposta.json()
+        assert corpo["termo"] == ""
+        assert [item["exame_id"] for item in corpo["exames"]] == [exame_id]
+        assert corpo["exames"][0]["nome_paciente"] is None  # A lista inicial não lê o AGHU.

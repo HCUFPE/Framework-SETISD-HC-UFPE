@@ -43,25 +43,7 @@
       {{ exame.motivo_bloqueio }}
     </p>
 
-    <p
-      v-if="exame.tipo === 'CO' && !exame.recebido"
-      class="px-3 py-2 rounded-md border border-red-300 bg-red-50 text-sm font-medium text-red-900"
-      data-testid="aviso-congelacao"
-    >
-      Congelação: ao concluir, acione o residente de plantão, o patologista e o técnico. O CO segue direto para a fila
-      da Congelação, sem Macroscopia nem Processamento.
-    </p>
-
-    <p
-      v-if="semFrasco"
-      class="px-3 py-2 rounded-md border border-gray-200 bg-gray-100 text-sm text-gray-700"
-      data-testid="ihq-sem-frasco"
-    >
-      Sem frasco próprio: a IHQ usa o material do {{ origem?.tipo }} desta solicitação. Não há conferência física;
-      o vínculo é criado automaticamente no recebimento.
-    </p>
-
-    <div v-else class="overflow-x-auto">
+    <div v-if="!semFrasco" class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
           <tr class="text-xs font-bold tracking-wider text-left text-gray-500 uppercase border-b border-gray-200 bg-gray-50">

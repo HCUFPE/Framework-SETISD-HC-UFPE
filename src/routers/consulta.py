@@ -1,5 +1,5 @@
 """Rotas da Consulta e histórico (RF018, UC012). Só leitura; protegidas por padrão."""
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -19,11 +19,16 @@ router = APIRouter(
 
 @router.get("/exames", response_model=dict)
 async def buscar_exames(
-    termo: str = Query(min_length=1, max_length=80),
+    termo: Optional[str] = Query(default=None, max_length=80),
     consulta_provider: ConsultaProviderInterface = Depends(get_consulta_provider),
     solicitacao_provider: SolicitacaoProviderInterface = Depends(get_solicitacao_provider(STRATEGY)),
 ) -> Dict[str, Any]:
-    """Busca pelo nº interno, código de barras, nº da solicitação, prontuário ou nome."""
+    """
+    Busca pelo nº interno, código de barras, nº da solicitação, prontuário ou nome.
+    Sem termo, devolve a lista inicial com os exames recebidos mais recentes.
+    """
+    if not (termo or "").strip():
+        return await consulta_controller.listar_recentes(consulta_provider)
     return await consulta_controller.buscar_exames(termo, consulta_provider, solicitacao_provider)
 
 

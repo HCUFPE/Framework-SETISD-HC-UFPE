@@ -52,7 +52,9 @@
                 : 'bg-green-50 border border-green-200 text-green-800'
             "
           >
-            {{ bloqueadoPorOutro ? '🔒' : '🔓' }} {{ statusPillTexto }}
+            <LockClosedIcon v-if="bloqueadoPorOutro" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <LockOpenIcon v-else class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {{ statusPillTexto }}
           </span>
           <span
             v-else-if="responsavelEdicao"
@@ -63,7 +65,9 @@
                 : 'bg-green-50 border border-green-200 text-green-800'
             "
           >
-            {{ bloqueadoPorOutro ? `🔒 Em edição por ${responsavelEdicao}` : `🔓 Em edição por ${responsavelEdicao}` }}
+            <LockClosedIcon v-if="bloqueadoPorOutro" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <LockOpenIcon v-else class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Em edição por {{ responsavelEdicao }}
           </span>
           <slot name="acoes" />
         </div>
@@ -97,6 +101,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { LockClosedIcon, LockOpenIcon } from '@heroicons/vue/24/outline';
 
 export interface EtapaDoCabecalho {
   etapa: string;

@@ -80,8 +80,9 @@ export interface ExameConsultado extends ExameEncontrado {
 
 export const consultaService = {
   /** Busca pelo nº interno, etiqueta, nº da solicitação, código de barras, prontuário ou nome. */
-  async buscar(termo: string): Promise<ResultadoDaBusca> {
-    const { data } = await api.get<ResultadoDaBusca>('/api/consulta/exames', { params: { termo } });
+  /** Sem termo, devolve a lista inicial com os exames recebidos mais recentes. */
+  async buscar(termo = ''): Promise<ResultadoDaBusca> {
+    const { data } = await api.get<ResultadoDaBusca>('/api/consulta/exames', { params: termo ? { termo } : {} });
     return data;
   },
 
