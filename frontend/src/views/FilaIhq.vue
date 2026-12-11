@@ -31,7 +31,7 @@
         class="w-full px-5 py-3 flex items-center justify-between text-left font-bold text-sm"
         @click="mostrarAReceber = !mostrarAReceber"
       >
-        <span>🔔 {{ aReceber.length }} a receber</span>
+        <span class="flex items-center gap-2"><BellIcon class="h-4 w-4 shrink-0" aria-hidden="true" /> {{ aReceber.length }} a receber</span>
         <span class="text-xs font-semibold">
           {{ mostrarAReceber ? 'Ocultar lista ▲' : 'Ver lista e confirmar chegada ▾' }}
         </span>
@@ -194,6 +194,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { BellIcon } from '@heroicons/vue/24/outline';
 import { useToast } from 'vue-toastification';
 import {
   ihqService,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { BellIcon, LockClosedIcon } from '@heroicons/vue/24/outline';
 
 interface Aba { key: string; label: string; count: number; route: string }
 interface ItemReceber { id: string | number; numeroInterno: string; paciente?: string; descricaoItens?: string; descricao?: string; oQueChega?: string; deOnde?: string; enviado?: string; status?: string }
@@ -73,7 +74,7 @@ function badgeClass(cor?: string) {
       <!-- A RECEBER - igual protótipo -->
       <div v-if="aReceberNorm.length > 0" class="rounded-md bg-[#f9b612] shadow-sm overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2.5 cursor-pointer" @click="mostrarAReceber = !mostrarAReceber">
-          <div class="flex items-center gap-2 text-sm font-bold text-slate-900"><span>🔔</span><span>{{ textoReceber }}</span></div>
+          <div class="flex items-center gap-2 text-sm font-bold text-slate-900"><BellIcon class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ textoReceber }}</span></div>
           <span class="text-xs font-semibold text-slate-900">Ver lista e confirmar chegada {{ mostrarAReceber ? '▼' : '▲' }}</span>
         </div>
         <div v-if="mostrarAReceber" class="bg-white px-4 py-3 space-y-3">
@@ -123,7 +124,7 @@ function badgeClass(cor?: string) {
                 <td class="py-3.5 px-4 text-slate-700"><slot name="coluna-especifica" :caso="caso">{{ detalheDo(caso) }}</slot></td>
                 <td class="py-3.5 px-4 whitespace-nowrap"><div class="text-slate-700">{{ caso.chegouEm }}</div><div v-if="caso.tempoEspera" class="text-[11px] text-slate-400">{{ caso.tempoEspera }}</div></td>
                 <td class="py-3.5 px-4">
-                  <span v-if="caso.responsavelStatus === 'bloqueado'" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium">🔒 Em edição por {{ caso.responsavelNome }}</span>
+                  <span v-if="caso.responsavelStatus === 'bloqueado'" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium"><LockClosedIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Em edição por {{ caso.responsavelNome }}</span>
                   <span v-else-if="caso.responsavelStatus === 'voce'" class="font-semibold text-[#0b5c6b]">Você</span>
                   <span v-else class="text-slate-500">Livre</span>
                 </td>
