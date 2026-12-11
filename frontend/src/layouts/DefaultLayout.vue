@@ -168,6 +168,7 @@ import {
   DocumentDuplicateIcon,
   Cog6ToothIcon,
   PresentationChartBarIcon,
+  CheckBadgeIcon,
 } from '@heroicons/vue/24/outline';
 import { PanelRight } from 'lucide-vue-next';
 import ProfileDropdown from '../components/ProfileDropdown.vue';
@@ -215,6 +216,7 @@ const itens = computed<ItemMenu[]>(() => [
   { chave: 'processamento', rotulo: 'Fila do Processamento', para: '/processamento', icone: RectangleStackIcon, requerLogin: true, permissao: 'processamento:registrar' },
   { chave: 'ihq', rotulo: 'Fila da IHQ', para: '/ihq', icone: SwatchIcon, requerLogin: true, permissao: 'ihq:registrar' },
   { chave: 'microscopia', rotulo: 'Fila da Microscopia', para: '/microscopia', icone: EyeIcon, requerLogin: true, permissao: 'microscopia:consultar' },
+  { chave: 'aprovacao', rotulo: 'Fila de aprovação', para: '/aprovacao', icone: CheckBadgeIcon, requerLogin: true, permissao: 'microscopia:revisar_parecer' },
   { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
   { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
   { chave: 'painel', rotulo: 'Painel da Coordenação', para: '/painel', icone: PresentationChartBarIcon, requerLogin: true, permissao: 'painel:consultar', secao: 'gestao' },

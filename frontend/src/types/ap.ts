@@ -1073,3 +1073,30 @@ export interface ResumoPainel {
   };
   etapas: EtapaPainel[];
 }
+
+/** Status de uma versão do parecer preliminar (D-001/D-003). `DEVOLVIDO` é do parecer, não do caso. */
+export type StatusParecer = 'RASCUNHO' | 'EM_REVISAO' | 'DEVOLVIDO' | 'APROVADO' | 'SUBSTITUIDO';
+
+/** Uma versão do parecer preliminar (`registro_diagnostico` tipo PARECER_PRELIMINAR). */
+export interface VersaoParecer {
+  id: number;
+  versao: number;
+  versaoAnteriorId: number | null;
+  status: StatusParecer;
+  texto: string;
+  /** Autor do rascunho ou, depois do envio, quem enviou. */
+  autor: Responsavel | null;
+  registradoEm: string | null;
+  /** Patologista que aprovou ou devolveu. */
+  revisadoPor: Responsavel | null;
+  revisadoEm: string | null;
+  motivoDevolucao: string | null;
+}
+
+/** Parecer de um caso (`GET /api/ap/microscopia/parecer`), com o mínimo do caso para validar a tela. */
+export interface ParecerCaso {
+  caso: Pick<CasoAp, 'numeroInterno' | 'tipoExame' | 'status' | 'etapaAtual'> & { etapaAtualDesde: string | null };
+  /** Maior versão; `null` quando o residente ainda não escreveu nada. */
+  atual: VersaoParecer | null;
+  versoes: VersaoParecer[];
+}

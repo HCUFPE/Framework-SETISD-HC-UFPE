@@ -31,6 +31,7 @@ import type {
   NaoConformidadeMacroscopiaInput,
   LaminasProcessamento,
   ItemFilaMicroscopia,
+  ParecerCaso,
   ResumoPainel,
   LeituraSolicitacao,
   NovaLaminaInput,
@@ -176,6 +177,18 @@ export interface MascaraService {
 export interface MicroscopiaService {
   /** Casos HP em microscopia: urgentes primeiro e, em cada grupo, os mais antigos na etapa. */
   listarFila(): Promise<ItemFilaMicroscopia[]>;
+  /** Parecer atual e versões do caso (`microscopia:consultar`). */
+  obterParecer(numeroInterno: string): Promise<ParecerCaso>;
+  /** Rascunho, mesmo vazio (`microscopia:registrar_parecer`). */
+  salvarRascunho(numeroInterno: string, texto: string): Promise<ParecerCaso>;
+  /** Envia à revisão; 422 com texto vazio, 409 fora da Microscopia. */
+  enviarParecer(numeroInterno: string, texto: string): Promise<ParecerCaso>;
+  /** Casos aguardando aprovação (`microscopia:revisar_parecer`), na ordem da fila da Microscopia. */
+  listarFilaAprovacao(): Promise<ItemFilaMicroscopia[]>;
+  /** Devolve ao residente; 422 sem motivo. */
+  devolverParecer(numeroInterno: string, motivo: string): Promise<ParecerCaso>;
+  /** Aprova e conclui o caso (LAUDO_CONCLUIDO); não libera no AGHU. */
+  aprovarParecer(numeroInterno: string): Promise<ParecerCaso>;
 }
 
 /** Bancada de Imuno-histoquímica: fila por exame (`IH-XXXX/26`), chegada, rodadas e conclusão. */

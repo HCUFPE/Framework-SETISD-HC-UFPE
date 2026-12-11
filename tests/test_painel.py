@@ -15,7 +15,6 @@ PERFIS_NEGADOS = [
     "recepcionista", "macroscopia", "processamento", "ihq",
     "residente", "patologista", "citotecnico", "arquivo", "sem-perfil",
 ]
-AGORA = datetime.now(timezone.utc)
 RECIFE = timezone(timedelta(hours=-3))
 
 
@@ -28,12 +27,13 @@ def token(client, username: str) -> dict[str, str]:
 
 def iso(horas_atras: float) -> str:
     """Instante ISO (UTC, com `Z`) `horas_atras` antes do relógio dos testes."""
-    return (AGORA - timedelta(hours=horas_atras)).isoformat().replace("+00:00", "Z")
+    # Relógio lido na hora do uso: um valor fixo na importação atrasa conforme a suíte demora.
+    return (datetime.now(timezone.utc) - timedelta(hours=horas_atras)).isoformat().replace("+00:00", "Z")
 
 
 def ontem_em_recife(hora: int) -> str:
     """Instante ISO (UTC) de ontem, na hora cheia informada do horário de Recife."""
-    ontem = (AGORA.astimezone(RECIFE) - timedelta(days=1)).replace(hour=hora, minute=0, second=0, microsecond=0)
+    ontem = (datetime.now(RECIFE) - timedelta(days=1)).replace(hour=hora, minute=0, second=0, microsecond=0)
     return ontem.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
